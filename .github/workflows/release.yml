@@ -2,6 +2,8 @@ name: Release skill zip
 on:
   push:
     tags: ["v*"]
+  release:
+    types: [published]
 permissions:
   contents: write
 jobs:
@@ -12,5 +14,5 @@ jobs:
       - run: ./package.sh
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ github.event.release.tag_name || github.ref_name }}
           files: dist/exam-prep-slides.zip
-          generate_release_notes: true
