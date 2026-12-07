@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.DS_Store
+dist/
+examples/stats-demo/demo_slides.pdf
+examples/stats-demo/out/_*.pdf
+examples/stats-demo/out/*.json

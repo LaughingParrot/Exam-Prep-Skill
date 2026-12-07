@@ -1,0 +1,42 @@
+name: Demo build
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils fonts-liberation fonts-crosextra-carlito fonts-dejavu-core
+      - run: pip install -r requirements.txt
+      - name: Build the demo study kit
+        working-directory: examples/stats-demo
+        run: |
+          python3 make_demo_slides.py demo_slides.pdf
+          python3 ../../skills/exam-prep-slides/scripts/assemble.py config.py /tmp/out
+          python3 ../../skills/exam-prep-slides/scripts/build_index.py config.py /tmp/out
+      - name: Check original pages and bookmarks are unchanged
+        run: |
+          python3 - <<'PY'
+          import glob, json
+          from pypdf import PdfReader
+          src = PdfReader('examples/stats-demo/demo_slides.pdf')
+          out = PdfReader([f for f in glob.glob('/tmp/out/*.pdf') if not f.split('/')[-1].startswith('_')][0])
+          labels = out.page_labels
+          for i, p in enumerate(src.pages, 1):
+              j = labels.index(str(i))
+              assert p.extract_text() in out.pages[j].extract_text(), f'slide {i} text changed'
+          bm = json.load(open('/tmp/out/bookmark_pages.json'))
+          for o in out.outline:
+              if not isinstance(o, list):
+                  assert out.get_destination_page_number(o) + 1 == bm[o.title], o.title
+          print('ok:', len(src.pages), 'original slides intact,', len(out.pages), 'pages total')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demo-output
+          path: /tmp/out/*.pdf

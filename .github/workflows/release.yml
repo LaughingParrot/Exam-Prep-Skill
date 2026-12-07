@@ -1,0 +1,16 @@
+name: Release skill zip
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./package.sh
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/exam-prep-slides.zip
+          generate_release_notes: true
