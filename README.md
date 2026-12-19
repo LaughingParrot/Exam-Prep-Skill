@@ -7,16 +7,12 @@
 
 [![Claude Skill](https://img.shields.io/badge/Claude-Skill-D97757?logo=anthropic&logoColor=white)](https://support.claude.com/en/articles/12512180-using-skills-in-claude)
 [![Works with Claude Code](https://img.shields.io/badge/Claude%20Code-compatible-black)](https://docs.claude.com/en/docs/claude-code/overview)
-[![Demo build](https://github.com/LaughingParrot/Exam-Prep-Skill/actions/workflows/demo.yml/badge.svg)](https://github.com/LaughingParrot/Exam-Prep-Skill/actions/workflows/demo.yml)
 [![License: CC BY 4.0](https://img.shields.io/badge/License-CC_BY_4.0-lightgrey.svg)](LICENSE)
 [![GitHub stars](https://img.shields.io/github/stars/LaughingParrot/Exam-Prep-Skill?style=social)](https://github.com/LaughingParrot/Exam-Prep-Skill/stargazers)
 
 [**Download the skill**](https://github.com/LaughingParrot/Exam-Prep-Skill/releases/latest/download/exam-prep-slides.zip) ·
-[See a sample output (PDF)](examples/stats-demo/out/Stats%20slides%20with%20practice%20(demo).pdf) ·
 [How it works](#how-it-works) ·
 [Install](#install)
-
-<img src="docs/images/hero.png" alt="Exam prep skill: original lecture slide tagged KEY, inserted practice set with topic weightage, past-paper question with hint, and typed solution" width="900">
 
 </div>
 
@@ -40,10 +36,6 @@ Your original slides are never changed (only the small corner tag is added) and 
 | **Study copy of the slides** (PDF) | Original slides + KEY/SKIM/SKIP tags, a legend after slide 1, practice sets after each topic (newest paper first), solutions copied from the official key, red bookmarks for every practice set |
 | **Question index** (.xlsx) | Bookmark weightage, topic weightage with priority, one sheet per chapter with every question, its source pages and practice pages, and video links for topics the slides explain poorly |
 | **Chat summary** | The weightage table, the top topics to study, and anything you should double-check (answer keys that look wrong, unreadable marks) |
-
-<p align="center"><img src="docs/images/weightage.png" alt="Topic weightage table from the generated exam question index spreadsheet" width="760"></p>
-
-<p align="center"><img src="docs/images/legend-and-ai.png" alt="Legend page and an AI-solved answer marked with an asterisk" width="760"></p>
 
 ### Honest about AI answers
 - Official answers are **transcribed as written**, never "fixed". A slip in the key gets a small ▸ side note instead.
@@ -101,16 +93,6 @@ keys/*.pdf  ─┘   (OCR for scans, recompute       (topics, tags,      └─�
 
 Built-in diagram helpers cover common Operating Systems questions: page-replacement traces (FIFO, LRU, Optimal, MRU), disk-scheduling charts, multilevel paging, segmentation, buddy system, RAID-DP recovery, resource-allocation graphs and Banker's algorithm tables. Any other subject works with the text, table, code and two-column elements.
 
-## Try the demo without Claude
-
-```bash
-cd examples/stats-demo
-python3 make_demo_slides.py demo_slides.pdf
-python3 ../../skills/exam-prep-slides/scripts/assemble.py config.py out
-python3 ../../skills/exam-prep-slides/scripts/build_index.py config.py out
-```
-This builds the [sample PDF](examples/stats-demo/out/Stats%20slides%20with%20practice%20(demo).pdf) and [index workbook](examples/stats-demo/out/Stats%20question%20index%20(demo).xlsx) from a made-up 13-slide Probability & Statistics deck and two made-up papers. The practice slides pick up the deck's teal title, side bar and underline through one `register_template(...)` call in [`config.py`](examples/stats-demo/config.py).
-
 ## Repository layout
 
 ```
@@ -118,13 +100,11 @@ skills/exam-prep-slides/        ← the skill (this folder is what you install)
 ├── SKILL.md                    ← instructions Claude follows
 ├── references/content_format.md
 └── scripts/                    ← inspect_slides, assemble, build_index, render, helpers, solve_lib
-examples/stats-demo/            ← runnable demo config + sample output
-docs/images/                    ← screenshots
 ```
 
 ## FAQ
 
-**Which subjects does it work for?** Any course with slides and past papers. The workflow (weightage, tags, practice slides, index) is subject-agnostic, and the demo is a statistics course. A set of extra diagram helpers covers Operating Systems questions; pull requests with helpers for other subjects (DBMS, Computer Networks, Data Structures, Economics …) are welcome.
+**Which subjects does it work for?** Any course with slides and past papers. The workflow (weightage, tags, practice slides, index) is subject-agnostic. A set of extra diagram helpers covers Operating Systems questions; pull requests with helpers for other subjects (DBMS, Computer Networks, Data Structures, Economics …) are welcome.
 
 **Does it change my slides?** No. Original pages keep their text and bookmarks; the only overlay is a small corner tag. Inserted pages get labels like `5-P1` (practice page 1 after slide 5).
 
