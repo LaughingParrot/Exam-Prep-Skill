@@ -134,7 +134,7 @@ docs/images/                    ← screenshots
 
 ## Contributing
 
-Issues and pull requests are welcome, especially new slide templates, diagram elements for other subjects, and bug reports with a (non-copyrighted) sample deck. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Issues and pull requests are welcome, especially new slide templates, diagram elements for other subjects, and bug reports with a (non-copyrighted) sample deck.
 
 If this skill saved you time before an exam, please **⭐ star the repo**. It helps other students find it.
 
