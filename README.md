@@ -8,7 +8,7 @@
 [![Claude Skill](https://img.shields.io/badge/Claude-Skill-D97757?logo=anthropic&logoColor=white)](https://support.claude.com/en/articles/12512180-using-skills-in-claude)
 [![Works with Claude Code](https://img.shields.io/badge/Claude%20Code-compatible-black)](https://docs.claude.com/en/docs/claude-code/overview)
 [![Demo build](https://github.com/LaughingParrot/Exam-Prep-Skill/actions/workflows/demo.yml/badge.svg)](https://github.com/LaughingParrot/Exam-Prep-Skill/actions/workflows/demo.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![License: CC BY 4.0](https://img.shields.io/badge/License-CC_BY_4.0-lightgrey.svg)](LICENSE)
 [![GitHub stars](https://img.shields.io/github/stars/LaughingParrot/Exam-Prep-Skill?style=social)](https://github.com/LaughingParrot/Exam-Prep-Skill/stargazers)
 
 [**Download the skill**](https://github.com/LaughingParrot/Exam-Prep-Skill/releases/latest/download/exam-prep-slides.zip) ·
@@ -140,6 +140,6 @@ If this skill saved you time before an exam, please **⭐ star the repo**. It he
 
 ## License
 
-[MIT](LICENSE). Your slides and papers stay yours; nothing is uploaded anywhere except to Claude.
+Copyright (c) 2026 Rushil Dharwal. Licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) ([full text](LICENSE)) — feel free to use, modify, and build upon it with attribution. Your slides and papers stay yours; nothing is uploaded anywhere except to Claude.
 
 <sub>Keywords: Claude skill, Claude Agent Skills, Claude Code skill, exam preparation, AI study tool, previous year questions, PYQ, past papers, answer key, lecture slides, study guide, revision, topic weightage, practice questions, university exams, college exams, GATE, semester exams, probability and statistics, operating systems.</sub>
