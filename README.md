@@ -33,8 +33,8 @@ Your original slides are never changed (only the small corner tag is added) and 
 
 | Output | What's inside |
 |---|---|
-| **Study copy of the slides** (PDF) | Original slides + KEY/SKIM/SKIP tags, a legend after slide 1, practice sets after each topic (newest paper first), solutions copied from the official key, red bookmarks for every practice set |
-| **Question index** (.xlsx) | Bookmark weightage, topic weightage with priority, one sheet per chapter with every question, its source pages and practice pages |
+| **Study copy of the slides** (PDF) | Original slides + KEY/SKIM/SKIP tags, a legend after slide 1, solve sets after each topic (newest paper first), solutions copied from the official key, short notes or idea slides where a slide skips a step, red bookmarks for every solve set |
+| **Question index** (.xlsx) | Chapter weightage, topic weightage with priority, one sheet per chapter with every question, its source pages and solve pages |
 | **Chat summary** | The weightage table, the top topics to study, and anything you should double-check (answer keys that look wrong, unreadable marks) |
 
 ### Honest about AI answers
@@ -79,15 +79,15 @@ Best results when:
 ## How it works
 
 ```
-slides.pdf ─┐                                  ┌─► Slides with practice.pdf  (tags + practice sets + bookmarks)
+slides.pdf ─┐                                  ┌─► Slides with solve pages.pdf  (tags + solve sets + bookmarks)
 papers/*.pdf ├─► Claude reads everything ─► config.py ─► assemble.py ─┤
 keys/*.pdf  ─┘   (OCR for scans, recompute       (topics, tags,      └─► build_index.py ─► question index.xlsx
                   every numerical answer)        questions, answers)
 ```
 
-1. `inspect_slides.py` lists the bookmarks and slide titles and measures the slide template (fonts, colours, logos).
-2. Claude reads every paper and answer key, maps each question to a topic, and writes a `config.py`.
-3. `assemble.py` draws the practice slides in your deck's style (ReportLab) and merges them in (pypdf).
+1. `inspect_slides.py` reads every slide once into a cached slide map (text, titles, positions, fonts, colours, tables). The map is reused to copy your deck's look, check the chapter bookmarks (only after asking you), link each question to the slides that teach it, and place notes.
+2. Claude reads every paper and answer key, maps each question to a topic and its slides, and writes a `config.py`.
+3. `assemble.py` draws the solve slides in your deck's style (ReportLab), tags every slide from the question links, and merges everything in (pypdf).
 4. `build_index.py` writes the weightage and question index workbook (openpyxl).
 5. Claude checks the result by rendering the pages and verifying that every original page and bookmark is untouched.
 
@@ -99,14 +99,14 @@ Built-in diagram helpers cover common Operating Systems questions: page-replacem
 skills/exam-prep-slides/        ← the skill (this folder is what you install)
 ├── SKILL.md                    ← instructions Claude follows
 ├── references/content_format.md
-└── scripts/                    ← inspect_slides, assemble, build_index, render, helpers, solve_lib
+└── scripts/                    ← inspect_slides, slide_map, chapters, templates, render, tagging, annot, assemble, build_index, …
 ```
 
 ## FAQ
 
 **Which subjects does it work for?** Any course with slides and past papers. The workflow (weightage, tags, practice slides, index) is subject-agnostic. A set of extra diagram helpers covers Operating Systems questions; pull requests with helpers for other subjects (DBMS, Computer Networks, Data Structures, Economics …) are welcome.
 
-**Does it change my slides?** No. Original pages keep their text and bookmarks; the only overlay is a small corner tag. Inserted pages get labels like `5-P1` (practice page 1 after slide 5).
+**Does it change my slides?** No. Original pages keep their text and bookmarks; the only overlays are a small corner tag and, on a few thin slides, a short note with an arrow. Inserted pages get labels like `5-S1` (solve page 1 after slide 5) or `5-I1` (idea slide 1 after slide 5).
 
 **Can it handle scanned or handwritten answer keys?** Yes. Claude views the pages directly and uses OCR for typed scans.
 
