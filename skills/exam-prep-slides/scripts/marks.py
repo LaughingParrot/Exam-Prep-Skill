@@ -10,35 +10,52 @@ A question with stated marks keeps them. A question without marks carries a size
      (small 2, mid 5, big 10) and the scale is labelled as a default.
 
 apply(U) fills u['size'], u['est'] (marks estimated from size, None when marks are stated) and u['m'] (the combined
-marks used in every share and ranking), and returns (table, info) for the 'Marks scale' sheet."""
+marks used in every share and ranking), and returns (table, info) for the 'Marks scale' sheet.
+"""
 from statistics import median
 
 CATS = ('small', 'mid', 'big')
 DEFAULT = {'small': 2, 'mid': 5, 'big': 10}
 
 
+def _nearest_known(values, i):
+    """Index of the size nearest to i that has a value (the smaller size on a tie)."""
+    return min((k for k in range(len(values)) if values[k] is not None), key=lambda k: (abs(k - i), k))
+
+
 def apply(U):
-    stated = sorted(u['marks'] for u in U if u['marks'] is not None); n = len(stated)
-    lo = stated[int((n - 1) / 3)] if n else None; hi = stated[int(2 * (n - 1) / 3)] if n else None
-    def cat(m): return 'small' if m <= lo else 'mid' if m <= hi else 'big'
-    groups = {c: [] for c in CATS}
-    for m in stated: groups[cat(m)].append(m)
-    vals = [median(groups[c]) if groups[c] else None for c in CATS]; basis = []
+    stated = sorted(u['marks'] for u in U if u['marks'] is not None)
+    n = len(stated)
+    lo = stated[(n - 1) // 3] if n else None
+    hi = stated[2 * (n - 1) // 3] if n else None
+
+    def size_of(m):
+        return 'small' if m <= lo else 'mid' if m <= hi else 'big'
+
+    groups = {c: [m for m in stated if size_of(m) == c] for c in CATS} if n else {c: [] for c in CATS}
+    values = [median(groups[c]) if groups[c] else None for c in CATS]
+    basis = []
     for i, c in enumerate(CATS):
-        if vals[i] is not None: basis.append(f'median of {len(groups[c])} stated-marks question(s) ({min(groups[c]):g}-{max(groups[c]):g} marks)')
+        if values[i] is not None:
+            g = groups[c]
+            basis.append(f'median of {len(g)} stated-marks question(s) ({min(g):g}-{max(g):g} marks)')
         elif n:
-            j = min((k for k in range(3) if vals[k] is not None), key=lambda k: (abs(k - i), k)); basis.append(f'no stated question this size; same as {CATS[j]}')
-        else: basis.append('default scale: no source states any marks')
-    if not n: vals = [DEFAULT[c] for c in CATS]
-    else:
-        have = [k for k in range(3) if vals[k] is not None]
-        for i in range(3):
-            if vals[i] is None: vals[i] = vals[min(have, key=lambda k: (abs(k - i), k))]
-    for i in (1, 2): vals[i] = max(vals[i], vals[i - 1])                      # bigger sizes never score fewer marks
-    table = dict(zip(CATS, vals))
-    for u in U:
-        if u['marks'] is not None: u['size'] = cat(u['marks']); u['est'] = None; u['m'] = u['marks']
+            basis.append(f'no stated question this size; same as {CATS[_nearest_known(values, i)]}')
         else:
-            if u.get('size') not in CATS: raise ValueError(f"{u['paper']} {u['q']}: no marks stated; give size='small'|'mid'|'big'")
-            u['est'] = table[u['size']]; u['m'] = u['est']
-    return table, list(zip(CATS, vals, basis))
+            basis.append('default scale: no source states any marks')
+    if n:
+        values = [v if v is not None else values[_nearest_known(values, i)] for i, v in enumerate(values)]
+    else:
+        values = [DEFAULT[c] for c in CATS]
+    for i in (1, 2):                                       # a bigger size never scores fewer marks
+        values[i] = max(values[i], values[i - 1])
+    table = dict(zip(CATS, values))
+
+    for u in U:
+        if u['marks'] is not None:
+            u['size'], u['est'], u['m'] = size_of(u['marks']), None, u['marks']
+        elif u.get('size') in CATS:
+            u['est'] = u['m'] = table[u['size']]
+        else:
+            raise ValueError(f"{u['paper']} {u['q']}: no marks stated; give size='small'|'mid'|'big'")
+    return table, list(zip(CATS, values, basis))
