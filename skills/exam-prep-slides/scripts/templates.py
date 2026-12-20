@@ -12,9 +12,7 @@ A template is a plain dict. All positions are PDF points from the slide's TOP-LE
   accent        colour used for element titles (tables, diagrams)
   table         dict(font, size, color, header_fill, grid)  style of tables on the nearest slide that has one
 
-from_map() builds one from the slide map automatically; register_template() adds or overrides one by hand;
-sized() fits a template to the deck's page size.
-Built-in presets (PRESETS) are kept for decks the map cannot read (e.g. image-only slides).
+from_map() builds one from the slide map automatically; register_template() adds or overrides one by hand; sized() fits a template to the deck's page size. Built-in presets (PRESETS) are kept for decks the map cannot read (e.g. image-only slides).
 """
 import os
 
@@ -22,10 +20,12 @@ from slide_map import page as map_page
 
 DEFAULT_TABLE = dict(font='Sans', size=None, color='#000000', header_fill='#E8EDF4', grid='#7F7F7F')
 
-BASE = dict(page=(720, 540), background=None, background_image=None, rects=[], images=[],
-            tfont='Sans', tbold=False, titalic=False, tsize=32, tcolor='#000000', talign='c', ttop=34, tx=None,
-            font='Sans', size=18, body='#000000', bullet='•', bcolor='#000000', bullet2='–', b2color='#000000',
-            content_top=95, margin_l=40, margin_r=40, accent='#1F3864', table=DEFAULT_TABLE)
+BASE = dict(
+    page=(720, 540), background=None, background_image=None, rects=[], images=[],
+    tfont='Sans', tbold=False, titalic=False, tsize=32, tcolor='#000000', talign='c', ttop=34, tx=None,
+    font='Sans', size=18, body='#000000', bullet='•', bcolor='#000000', bullet2='–', b2color='#000000',
+    content_top=95, margin_l=40, margin_r=40, accent='#1F3864', table=DEFAULT_TABLE,
+)
 
 PRESETS = {
     'arial': dict(tsize=36),
@@ -45,8 +45,7 @@ def _hexstr(c):
 
 
 def make(**kw):
-    """A full template: defaults overridden by kw. Also accepts the older names top= (content top), ty= (title
-    centre from the top) and tfont='Sans-B' style names, and ReportLab colours."""
+    """A full template: defaults overridden by kw. Also accepts the older names top= (content top), ty= (title centre from the top) and tfont='Sans-B' style names, and ReportLab colours."""
     if 'top' in kw:
         kw['content_top'] = kw.pop('top')
     if 'ty' in kw:
@@ -55,8 +54,7 @@ def make(**kw):
         fam, style = kw['tfont'].split('-', 1)
         kw.update(tfont=fam, tbold='B' in style, titalic='I' in style)
     t = dict(BASE)
-    t.update({k: _hexstr(v) if k in ('tcolor', 'body', 'bcolor', 'b2color', 'accent', 'background') else v
-              for k, v in kw.items()})
+    t.update({k: _hexstr(v) if k in ('tcolor', 'body', 'bcolor', 'b2color', 'accent', 'background') else v for k, v in kw.items()})
     t['table'] = dict(DEFAULT_TABLE, **(kw.get('table') or {}))
     return t
 
@@ -81,11 +79,7 @@ def sized(name, page_size):
         sx, sy = page_size[0] / t['page'][0], page_size[1] / t['page'][1]
         k = min(sx, sy)
         u = dict(t)
-        u.update(page=tuple(page_size), tsize=t['tsize'] * k, ttop=t['ttop'] * sy, content_top=t['content_top'] * sy,
-                 margin_l=t['margin_l'] * sx, margin_r=t['margin_r'] * sx, size=t['size'] * k,
-                 tx=t['tx'] * sx if t['tx'] else None,
-                 rects=[(x * sx, y * sy, w * sx, h * sy, c) for x, y, w, h, c in t['rects']],
-                 images=[(p, x * sx, y * sy, w * sx, h * sy) for p, x, y, w, h in t['images']])
+        u.update(page=tuple(page_size), tsize=t['tsize'] * k, ttop=t['ttop'] * sy, content_top=t['content_top'] * sy, margin_l=t['margin_l'] * sx, margin_r=t['margin_r'] * sx, size=t['size'] * k, tx=t['tx'] * sx if t['tx'] else None, rects=[(x * sx, y * sy, w * sx, h * sy, c) for x, y, w, h, c in t['rects']], images=[(p, x * sx, y * sy, w * sx, h * sy) for p, x, y, w, h in t['images']])
         TEMPLATES[key] = u
     return key
 
@@ -111,8 +105,7 @@ def _background(pdf_path, p, out_dir):
     """(solid colour or None, background picture path or None) of a slide."""
     img = _render(pdf_path, p['page'], 36)
     w, h = img.size
-    border = [img.getpixel((x, y)) for x in range(0, w, 3) for y in (int(h * 0.5), h - 2)] + \
-             [img.getpixel((x, y)) for y in range(0, h, 3) for x in (1, w - 2)]
+    border = [img.getpixel((x, y)) for x in range(0, w, 3) for y in (int(h * 0.5), h - 2)] + [img.getpixel((x, y)) for y in range(0, h, 3) for x in (1, w - 2)]
     common, count = max(((c, border.count(c)) for c in set(border)), key=lambda x: x[1])
     if count / len(border) > 0.6:
         hexc = '#%02X%02X%02X' % common
@@ -140,8 +133,7 @@ def _decor(pdf_path, p, out_dir, background):
             continue
         if r['bottom'] <= top_band or r['top'] >= bottom_band:
             rects.append((r['x0'], r['top'], w, h, r['fill']))
-    small = [i for i in p['images'] if (i['x1'] - i['x0']) * (i['bottom'] - i['top']) < 0.25 * p['w'] * p['h']
-             and (i['bottom'] <= top_band or i['top'] >= bottom_band)]
+    small = [i for i in p['images'] if (i['x1'] - i['x0']) * (i['bottom'] - i['top']) < 0.25 * p['w'] * p['h'] and (i['bottom'] <= top_band or i['top'] >= bottom_band)]
     if small:
         dpi = 200
         img = _render(pdf_path, p['page'], dpi)
@@ -183,13 +175,11 @@ def from_map(m, n, pdf_path, out_dir):
     kw = dict(page=(p['w'], p['h']))
     if tsrc:
         t = tsrc['title']
-        kw.update(tfont=t['font'], tbold=t['bold'], titalic=t['italic'], tsize=t['size'], tcolor=t['color'],
-                  talign=t['align'], ttop=t['top'], tx=t['x0'])
+        kw.update(tfont=t['font'], tbold=t['bold'], titalic=t['italic'], tsize=t['size'], tcolor=t['color'], talign=t['align'], ttop=t['top'], tx=t['x0'])
     if bsrc:
         b = bsrc['body']
         kw.update(font=b['font'], size=b['size'], body=b['color'])
-        body_lines = [l for l in bsrc['lines'] if (not bsrc['title'] or l['top'] > bsrc['title']['bottom'])
-                      and l['top'] < bsrc['h'] * 0.92]
+        body_lines = [l for l in bsrc['lines'] if (not bsrc['title'] or l['top'] > bsrc['title']['bottom']) and l['top'] < bsrc['h'] * 0.92]
         if body_lines:
             kw['content_top'] = min(l['top'] for l in body_lines)
             left = min(l['x0'] for l in body_lines)
@@ -206,7 +196,6 @@ def from_map(m, n, pdf_path, out_dir):
     accent = kw.get('tcolor', '#1F3864')
     if accent in ('#000000', '#FFFFFF') and rects:
         accent = rects[0][4]
-    kw.update(background=bg, background_image=bg_img, rects=rects, images=images, accent=accent,
-              table=_table_style(m, n))
+    kw.update(background=bg, background_image=bg_img, rects=rects, images=images, accent=accent, table=_table_style(m, n))
     register_template(name, **kw)
     return name

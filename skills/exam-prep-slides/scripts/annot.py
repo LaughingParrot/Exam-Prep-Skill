@@ -1,8 +1,6 @@
 """Clarifying notes drawn on top of an original slide.
 
-place()         finds free space on the rendered slide for a note box (the look of N(...)) and a straight arrow to
-                the target. Tries every position and several box widths; returns (None, reason) when the note is too
-                long or would cover anything on the slide, and assemble.py inserts an IDEA slide after it instead.
+place()         finds free space on the rendered slide for a note box (the look of N(...)) and a straight arrow to the target. Tries every position and several box widths; returns (None, reason) when the note is too long or would cover anything on the slide, and assemble.py inserts an IDEA slide after it instead.
 draw_overlay()  draws the target outline, the arrow and the note onto a canvas the size of the slide.
 
 Coordinates are PDF points from the slide's TOP-LEFT (pdfplumber convention).
@@ -84,8 +82,7 @@ def locate(page, target):
     if isinstance(target, str):
         hits = page.search(target, regex=False, case=False)
         if not hits:
-            raise ValueError(f'annotation target text {target!r} not found on slide {page.page_number}; '
-                             'give a (x0, top, x1, bottom) box instead')
+            raise ValueError(f'annotation target text {target!r} not found on slide {page.page_number}; give a (x0, top, x1, bottom) box instead')
         return hits[0]['x0'], hits[0]['top'], hits[0]['x1'], hits[0]['bottom']
     return tuple(float(v) for v in target)
 
@@ -132,8 +129,7 @@ def _arrow_clear(pb, pt, tp, thin, size, sx, sy):
 
 
 def place(pdf, page_no, target, text, extra=()):
-    """Find a spot for the note. pdf: path or open pdfplumber PDF; target: box or text on the slide;
-    extra: obstacles of earlier notes on the same slide. Returns (placement, None) or (None, reason)."""
+    """Find a spot for the note. pdf: path or open pdfplumber PDF; target: box or text on the slide; extra: obstacles of earlier notes on the same slide. Returns (placement, None) or (None, reason)."""
     import pdfplumber
     own = isinstance(pdf, str)
     doc = pdfplumber.open(pdf) if own else pdf
@@ -155,10 +151,8 @@ def place(pdf, page_no, target, text, extra=()):
             pb = _nearest(box, pt)
             if math.hypot(pt[0] - pb[0], pt[1] - pb[1]) < MIN_ARROW or not _arrow_clear(pb, pt, tp, thin, ink.size, sx, sy):
                 continue
-            obstacles = [('rect', (box[0] - 2, box[1] - 2, box[2] + 2, box[3] + 2)), ('rect', tp),
-                         ('line', (pb[0], pb[1], pt[0], pt[1]))]
-            return dict(page=page_no, pw=pw, ph=ph, x=left - 4, top=top, w=w, box=box, target=tp, arrow=(pb, pt),
-                        text=text, obstacles=obstacles), None
+            obstacles = [('rect', (box[0] - 2, box[1] - 2, box[2] + 2, box[3] + 2)), ('rect', tp), ('line', (pb[0], pb[1], pt[0], pt[1]))]
+            return dict(page=page_no, pw=pw, ph=ph, x=left - 4, top=top, w=w, box=box, target=tp, arrow=(pb, pt), text=text, obstacles=obstacles), None
         return None, 'no free space for the note and its arrow without covering slide content'
     finally:
         if own:

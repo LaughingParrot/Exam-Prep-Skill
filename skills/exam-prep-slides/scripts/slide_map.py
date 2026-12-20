@@ -1,8 +1,7 @@
 """The slide map: one careful read of every slide, cached as JSON and reused by every other step.
 
 For each slide it records
-  - what it says: every text line (with position, font, size, colour), the title, running header and footer text,
-    the visible slide number, the key terms, and a rough kind (content, divider, agenda, summary, admin);
+  - what it says: every text line (with position, font, size, colour), the title, running header and footer text, the visible slide number, the key terms, and a rough kind (content, divider, agenda, summary, admin);
   - how it looks: page size, title style, body style, bullet characters, images, filled shapes and tables.
 
 Uses:  templates.py (inserted slides copy the look),  chapters.py (chapter audit),  tagging.py and suggest()
@@ -91,8 +90,7 @@ def _ocr_title(pdf_path, page_no, tmp_dir):
     """OCR the slide when it has no text (image-only slide). Needs pdftoppm and tesseract; returns '' if missing."""
     png = os.path.join(tmp_dir, f'_ocr_{page_no}')
     try:
-        subprocess.run(['pdftoppm', '-f', str(page_no), '-l', str(page_no), '-r', '100', '-png', '-singlefile',
-                        pdf_path, png], check=True, capture_output=True)
+        subprocess.run(['pdftoppm', '-f', str(page_no), '-l', str(page_no), '-r', '100', '-png', '-singlefile', pdf_path, png], check=True, capture_output=True)
         out = subprocess.run(['tesseract', png + '.png', '-'], capture_output=True, text=True).stdout
         os.remove(png + '.png')
         return ' / '.join(l.strip() for l in out.splitlines() if l.strip())[:120]
@@ -108,9 +106,7 @@ def read_page(page, page_no):
         if not ln['text'].strip():
             continue
         bullet, bcolor = _bullet(ln)
-        lines.append(dict(text=ln['text'].strip(), x0=round(ln['x0'], 1), top=round(ln['top'], 1),
-                          x1=round(ln['x1'], 1), bottom=round(ln['bottom'], 1), bullet=bullet, bullet_color=bcolor,
-                          **_line_style(ln['chars'])))
+        lines.append(dict(text=ln['text'].strip(), x0=round(ln['x0'], 1), top=round(ln['top'], 1), x1=round(ln['x1'], 1), bottom=round(ln['bottom'], 1), bullet=bullet, bullet_color=bcolor, **_line_style(ln['chars'])))
 
     # title: the largest text in the top third (several lines if a title wraps)
     zone = [l for l in lines if l['top'] < ph * TITLE_ZONE and l['top'] > ph * 0.01]
@@ -123,11 +119,7 @@ def read_page(page, page_no):
             if l['top'] - group[-1]['bottom'] < size * 0.8:
                 group.append(l)
         mid = (min(l['x0'] for l in group) + max(l['x1'] for l in group)) / 2
-        title = dict(text=' '.join(l['text'] for l in group), size=size, font=group[0]['font'],
-                     pdf_font=group[0]['pdf_font'], bold=group[0]['bold'], italic=group[0]['italic'],
-                     color=group[0]['color'], top=group[0]['top'], bottom=group[-1]['bottom'],
-                     x0=min(l['x0'] for l in group), x1=max(l['x1'] for l in group),
-                     align='c' if abs(mid - pw / 2) < pw * 0.06 else ('r' if mid > pw * 0.6 else 'l'))
+        title = dict(text=' '.join(l['text'] for l in group), size=size, font=group[0]['font'], pdf_font=group[0]['pdf_font'], bold=group[0]['bold'], italic=group[0]['italic'], color=group[0]['color'], top=group[0]['top'], bottom=group[-1]['bottom'], x0=min(l['x0'] for l in group), x1=max(l['x1'] for l in group), align='c' if abs(mid - pw / 2) < pw * 0.06 else ('r' if mid > pw * 0.6 else 'l'))
         title_ids = {id(l) for l in group}
     else:
         title_ids = set()
@@ -150,23 +142,19 @@ def read_page(page, page_no):
             level = 0 if not bullets else (1 if l['x0'] > bullets[0]['x0'] + 8 else 0)
             bullets.append(dict(char=l['bullet'], color=l['bullet_color'], x0=l['x0'], level=level, size=l['size']))
 
-    images = [dict(x0=round(i['x0'], 1), top=round(i['top'], 1), x1=round(i['x1'], 1), bottom=round(i['bottom'], 1))
-              for i in page.images]
+    images = [dict(x0=round(i['x0'], 1), top=round(i['top'], 1), x1=round(i['x1'], 1), bottom=round(i['bottom'], 1)) for i in page.images]
     rects = []
     for r in page.rects:
         fill = _hex(r.get('non_stroking_color')) if r.get('fill') else None
         if fill or r.get('stroke'):
-            rects.append(dict(x0=round(r['x0'], 1), top=round(r['top'], 1), x1=round(r['x1'], 1),
-                              bottom=round(r['bottom'], 1), fill=fill,
-                              stroke=_hex(r.get('stroking_color')) if r.get('stroke') else None))
+            rects.append(dict(x0=round(r['x0'], 1), top=round(r['top'], 1), x1=round(r['x1'], 1), bottom=round(r['bottom'], 1), fill=fill, stroke=_hex(r.get('stroking_color')) if r.get('stroke') else None))
     tables = []
     if len(page.rects) + len(page.lines) >= 6:
         for t in page.find_tables():
             x0, top, x1, bottom = t.bbox
             if (x1 - x0) * (bottom - top) > 0.7 * pw * ph or len(t.rows) < 2:
                 continue                       # the slide background or a band, not a table
-            tables.append(dict(x0=round(x0, 1), top=round(top, 1), x1=round(x1, 1), bottom=round(bottom, 1),
-                               rows=len(t.rows)))
+            tables.append(dict(x0=round(x0, 1), top=round(top, 1), x1=round(x1, 1), bottom=round(bottom, 1), rows=len(t.rows)))
 
     text_all = ' '.join(l['text'] for l in lines)
     ttext = title['text'] if title else ''
@@ -177,11 +165,7 @@ def read_page(page, page_no):
         kind = 'agenda'
     elif SUMMARY.search(ttext):
         kind = 'summary'
-    return dict(page=page_no, w=round(pw, 1), h=round(ph, 1), title=title, lines=lines,
-                header=' | '.join(l['text'] for l in header), footer=' | '.join(l['text'] for l in footer
-                                                                               if not re.fullmatch(r'\d{1,4}', l['text'])),
-                slide_no=slide_no, body=body_style, bullets=bullets, n_body=len(body), images=images, rects=rects,
-                tables=tables, kind=kind, terms=dict(_terms(text_all).most_common(40)), ocr=False)
+    return dict(page=page_no, w=round(pw, 1), h=round(ph, 1), title=title, lines=lines, header=' | '.join(l['text'] for l in header), footer=' | '.join(l['text'] for l in footer if not re.fullmatch(r'\d{1,4}', l['text'])), slide_no=slide_no, body=body_style, bullets=bullets, n_body=len(body), images=images, rects=rects, tables=tables, kind=kind, terms=dict(_terms(text_all).most_common(40)), ocr=False)
 
 
 def build(pdf_path, ocr=False, tmp_dir='.'):
@@ -195,8 +179,7 @@ def build(pdf_path, ocr=False, tmp_dir='.'):
             if ocr and not rec['lines']:
                 text = _ocr_title(pdf_path, i, tmp_dir)
                 if text:
-                    rec['title'] = dict(text=text, size=0, font='Sans', bold=False, italic=False, color='#000000',
-                                        top=0, bottom=0, x0=0, x1=0, align='c', pdf_font='')
+                    rec['title'] = dict(text=text, size=0, font='Sans', bold=False, italic=False, color='#000000', top=0, bottom=0, x0=0, x1=0, align='c', pdf_font='')
                     rec['terms'] = dict(_terms(text).most_common(40))
                     rec['ocr'] = True
             pages.append(rec)
@@ -206,8 +189,7 @@ def build(pdf_path, ocr=False, tmp_dir='.'):
         big = p['title'] and p['title']['size'] >= median_title * 1.1
         if p['kind'] == 'content' and p['title'] and p['n_body'] <= 2 and (big or p['n_body'] == 0):
             p['kind'] = 'divider'
-    return dict(version=VERSION, source=os.path.abspath(pdf_path), mtime=os.path.getmtime(pdf_path),
-                n=len(pages), outline=outline, median_title_size=median_title, pages=pages)
+    return dict(version=VERSION, source=os.path.abspath(pdf_path), mtime=os.path.getmtime(pdf_path), n=len(pages), outline=outline, median_title_size=median_title, pages=pages)
 
 
 def load_or_build(pdf_path, cache_path, ocr=False):
@@ -215,8 +197,7 @@ def load_or_build(pdf_path, cache_path, ocr=False):
     if os.path.exists(cache_path):
         with open(cache_path, encoding='utf-8') as fh:
             m = json.load(fh)
-        if m.get('version') == VERSION and m.get('source') == os.path.abspath(pdf_path) \
-                and abs(m.get('mtime', 0) - os.path.getmtime(pdf_path)) < 1:
+        if m.get('version') == VERSION and m.get('source') == os.path.abspath(pdf_path) and abs(m.get('mtime', 0) - os.path.getmtime(pdf_path)) < 1:
             return m
     m = build(pdf_path, ocr=ocr, tmp_dir=os.path.dirname(os.path.abspath(cache_path)))
     os.makedirs(os.path.dirname(os.path.abspath(cache_path)), exist_ok=True)
@@ -237,8 +218,7 @@ def title_text(m, n):
 
 
 def suggest(m, text, k=5, pages=None):
-    """Slides most likely to teach the topic of `text` (a question), best first: [(page, score, title)].
-    Scores shared key terms, weighting rare terms higher. Claude reviews the result; it is a shortlist, not an answer."""
+    """Slides most likely to teach the topic of `text` (a question), best first: [(page, score, title)]. Scores shared key terms, weighting rare terms higher. Claude reviews the result; it is a shortlist, not an answer."""
     q = _terms(text)
     if not q:
         return []

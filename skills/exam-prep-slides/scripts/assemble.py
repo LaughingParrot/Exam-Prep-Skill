@@ -8,10 +8,8 @@ What it makes (OUT_DIR):
                           - a legend page after slide 1
                           - notes drawn on thin slides, or IDEA slides after them (annotate() in config.py)
                           - the solve set of each topic after its anchor slide: summary, then question / solution pages
-                          - page labels: original slides keep their number; inserted pages are <slide>-S<k> (legend and
-                            solve pages) or <slide>-I<k> (idea slides)
-                          - bookmarks: the chapters (CHAPTERS or the top-level bookmarks), other original bookmarks
-                            under their chapter, and a red "Solve: <topic>" entry for each solve set
+                          - page labels: original slides keep their number; inserted pages are <slide>-S<k> (legend and solve pages) or <slide>-I<k> (idea slides)
+                          - bookmarks: the chapters (CHAPTERS or the top-level bookmarks), other original bookmarks under their chapter, and a red "Solve: <topic>" entry for each solve set
   records.json          where each question's pages ended up (build_index.py)
   bookmark_pages.json   chapter title -> page in the output
   _build.json           chapters, tags and topic chapters used, for build_index.py
@@ -56,8 +54,7 @@ def footer(cfg, u):
     if ai_only(u):
         a = 'Ans: solved by AI*'
     else:
-        a = f"Ans: {p.get('kfile') or p['qfile']} {pages_text(u['akp'])}" + \
-            (' (+ AI-completed steps*)' if u['ai'] == 'part' else '')
+        a = f"Ans: {p.get('kfile') or p['qfile']} {pages_text(u['akp'])}" + (' (+ AI-completed steps*)' if u['ai'] == 'part' else '')
     return f'{q}    |    {a}'
 
 
@@ -99,8 +96,7 @@ class Build:
     # ---- inserted pages
 
     def legend(self, c):
-        s = Slide(c, self.template(1), 'How to use this copy',
-                  'Inserted page – original slides are unchanged; corner tags were added on top.')
+        s = Slide(c, self.template(1), 'How to use this copy', 'Inserted page – original slides are unchanged; corner tags were added on top.')
         s.frame()
         y, x = s.y - 6, s.x0 + 20
         for t in TAG_ORDER:
@@ -122,24 +118,18 @@ class Build:
             Text(f'<b>{label}</b> – {meaning}', size=15).draw(s, x + 70, y - 6, s.x1 - x - 70)
             y -= 56
         w = s.x1 - x
-        para = Text('Inserted slides copy the look of the slides around them. Each question is followed by its '
-                    'solution; the source file, question number, page and answer page are in the small footer. '
-                    'Questions are ordered newest source first. Answers marked * were solved by AI.', size=16)
+        para = Text('Inserted slides copy the look of the slides around them. Each question is followed by its solution; the source file, question number, page and answer page are in the small footer. Questions are ordered newest source first. Answers marked * were solved by AI.', size=16)
         para.draw(s, x, y - 6, w)
         if self.cfg.ANNOTS:
-            Text('Orange ▸ notes with an arrow, drawn on a slide, explain a step the slide leaves out. An IDEA slide '
-                 '(purple corner tag) follows when a longer explanation is needed.', size=14
-                 ).draw(s, x, y - 14 - para.height(s, w), w)
+            Text('Orange ▸ notes with an arrow, drawn on a slide, explain a step the slide leaves out. An IDEA slide (purple corner tag) follows when a longer explanation is needed.', size=14).draw(s, x, y - 14 - para.height(s, w), w)
         c.showPage()
 
     def solve_sets(self, c):
-        """Draw every solve set. Returns {anchor: [(topic, first page, count)]} and {unit key: (anchor, first, last)}
-        with page numbers counted inside this canvas (page 0 is the legend)."""
+        """Draw every solve set. Returns {anchor: [(topic, first page, count)]} and {unit key: (anchor, first, last)} with page numbers counted inside this canvas (page 0 is the legend)."""
         cfg, idx = self.cfg, 1
         groups, records = {}, {}
         for key, tp in cfg.TOPICS.items():
-            us = sorted([u for u in cfg.U if u['topic'] == key],
-                        key=lambda u: (cfg.ORDER.index(u['paper']), str(u['q'])))
+            us = sorted([u for u in cfg.U if u['topic'] == key], key=lambda u: (cfg.ORDER.index(u['paper']), str(u['q'])))
             if not us:
                 continue
             tpl = self.template(tp['anchor'])
@@ -149,17 +139,9 @@ class Build:
             est = any(u['est'] is not None for u in us)
             mk = ('≈' if est else '') + f'{total:g}'
             summary = [
-                Text(f'Asked in <b>{len(papers)}/{len(cfg.ORDER)}</b> sources · <b>{mk}</b> marks '
-                     f'({100 * total / self.total:.1f}% of all marks)'
-                     + (' · ≈ = estimated from question size' if est else '')
-                     + f' · newest: <b>{papers[0]}</b>', size=18),
-                Table([['Source', 'Question', 'Marks', 'Answer']] +
-                      [[u['paper'], u['q'], f"{u['marks']:g}" if u['marks'] is not None else f"≈{u['est']:g}",
-                        'AI*' if ai_only(u) else ('Key + AI*' if u['ai'] == 'part' else 'Key')] for u in us], size=13)]
-            idx += flow(c, tpl, f'Solve Set: {name}',
-                        f"Inserted solve set – newest source first. Topic slides: {range_text(tp['range']) or tp['anchor']}.",
-                        summary, footnote='* AI = solved by AI (not in the official key).'
-                        if any(u['ai'] or not u['akp'] for u in us) else None)
+                Text(f'Asked in <b>{len(papers)}/{len(cfg.ORDER)}</b> sources · <b>{mk}</b> marks ({100 * total / self.total:.1f}% of all marks)' + (' · ≈ = estimated from question size' if est else '') + f' · newest: <b>{papers[0]}</b>', size=18),
+                Table([['Source', 'Question', 'Marks', 'Answer']] + [[u['paper'], u['q'], f"{u['marks']:g}" if u['marks'] is not None else f"≈{u['est']:g}", 'AI*' if ai_only(u) else ('Key + AI*' if u['ai'] == 'part' else 'Key')] for u in us], size=13)]
+            idx += flow(c, tpl, f'Solve Set: {name}', f"Inserted solve set – newest source first. Topic slides: {range_text(tp['range']) or tp['anchor']}.", summary, footnote='* AI = solved by AI (not in the official key).' if any(u['ai'] or not u['akp'] for u in us) else None)
             for u in us:
                 first = idx
                 q = list(u['Q']) + ([Note('Hint: ' + u['hint'])] if u.get('hint') else [])
@@ -173,8 +155,7 @@ class Build:
         return groups, records
 
     def annotations(self, ov, ideas):
-        """Notes on original slides (canvas `ov`, one page per annotated slide) and idea slides (canvas `ideas`).
-        Returns {slide: overlay page}, {slide: (first idea page, count)}."""
+        """Notes on original slides (canvas `ov`, one page per annotated slide) and idea slides (canvas `ideas`). Returns {slide: overlay page}, {slide: (first idea page, count)}."""
         if not self.cfg.ANNOTS:
             return {}, {}
         import pdfplumber
@@ -200,9 +181,7 @@ class Build:
                         continue
                     print(f'slide {page}: note not placed ({why}) -> IDEA slide')
                     title = a['title'] or ' '.join(a['text'].split()[:6])
-                    n_idea += flow(ideas, self.template(page, a['tpl']), f'Idea: {title}',
-                                   f'Inserted idea slide – explains slide {page}',
-                                   a['idea'] or [Text(a['text'], size=18)])
+                    n_idea += flow(ideas, self.template(page, a['tpl']), f'Idea: {title}', f'Inserted idea slide – explains slide {page}', a['idea'] or [Text(a['text'], size=18)])
                 if drew:
                     ov.showPage()
                     overlay[page] = n_ov
@@ -245,8 +224,7 @@ class Build:
 
     def run(self):
         cfg, out = self.cfg, self.out
-        solve_path, ov_path, idea_path, tag_path = (os.path.join(out, f) for f in
-                                                    ('_solve.pdf', '_annot.pdf', '_idea.pdf', '_tags.pdf'))
+        solve_path, ov_path, idea_path, tag_path = (os.path.join(out, f) for f in ('_solve.pdf', '_annot.pdf', '_idea.pdf', '_tags.pdf'))
         c = canvas.Canvas(solve_path)
         self.legend(c)
         groups, records = self.solve_sets(c)
@@ -305,17 +283,14 @@ class Build:
             w.write(fh)
 
         self.save_json('records.json', {
-            k: dict(abs_from=solve_at[f] + 1, abs_to=solve_at[l] + 1, label_from=names[solve_at[f]],
-                    label_to=names[solve_at[l]]) for k, (_, f, l) in records.items()})
+            k: dict(abs_from=solve_at[f] + 1, abs_to=solve_at[l] + 1, label_from=names[solve_at[f]], label_to=names[solve_at[l]]) for k, (_, f, l) in records.items()})
         self.save_json('bookmark_pages.json', {t: out_page[p] + 1 for t, p in self.chapters})
         self.save_json('_build.json', dict(
             chapters=self.chapters, n=len(self.src.pages), tags={str(p): t for p, t in self.tags.items()},
             topic_chapter={k: tp['bm'] for k, tp in cfg.TOPICS.items()},
-            solve_sets={key: dict(label=names[solve_at[start]], page=solve_at[start] + 1)
-                        for sets in groups.values() for key, start, _ in sets}))
+            solve_sets={key: dict(label=names[solve_at[start]], page=solve_at[start] + 1) for sets in groups.values() for key, start, _ in sets}))
         counts = {t: list(self.tags.values()).count(t) for t in 'KSX'}
-        print(f"tags: {counts['K']} KEY, {counts['S']} SKIM, {counts['X']} SKIP | solve pages {len(solve.pages) - 1}"
-              f" | idea slides {len(idea_pages)} | total {len(w.pages)} -> {out_pdf}")
+        print(f"tags: {counts['K']} KEY, {counts['S']} SKIM, {counts['X']} SKIP | solve pages {len(solve.pages) - 1} | idea slides {len(idea_pages)} | total {len(w.pages)} -> {out_pdf}")
 
     def bookmarks(self, w, out_page, groups, solve_at):
         """Chapters at the top level; the deck's other bookmarks, the legend and the solve sets under their chapter."""
@@ -329,8 +304,7 @@ class Build:
         for anchor, sets in sorted(groups.items()):
             for key, start, _ in sets:
                 tp = self.cfg.TOPICS[key]
-                w.add_outline_item(title=f"Solve: {tp['name']}", page_number=solve_at[start], parent=top.get(tp['bm']) or parent(anchor),
-                                   color=(0.7, 0, 0))
+                w.add_outline_item(title=f"Solve: {tp['name']}", page_number=solve_at[start], parent=top.get(tp['bm']) or parent(anchor), color=(0.7, 0, 0))
 
     def save_json(self, name, data):
         with open(os.path.join(self.out, name), 'w', encoding='utf-8') as fh:

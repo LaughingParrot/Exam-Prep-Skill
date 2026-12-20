@@ -27,8 +27,7 @@ class Frames(El):
         for k in range(self.n): rows.append([str(fr[k]) if k < len(fr) else '' for _, fr, _ in self.hist])
         rows.append(['F' if f else '' for _, _, f in self.hist])
         cw = min(30, (w - 60) / len(self.refs))
-        t = Table([[ 'Ref'] + rows[0]] + [['F%d' % (k + 1)] + rows[k + 1] for k in range(self.n)] + [['Fault'] + rows[-1]],
-                  size=self.size, header=1, colw=[52] + [cw] * len(self.refs), title=self.title, rowh=self.size * 1.7)
+        t = Table([[ 'Ref'] + rows[0]] + [['F%d' % (k + 1)] + rows[k + 1] for k in range(self.n)] + [['Fault'] + rows[-1]], size=self.size, header=1, colw=[52] + [cw] * len(self.refs), title=self.title, rowh=self.size * 1.7)
         for j, (_, _, f) in enumerate(self.hist):
             if f: t.fills[(self.n + 1, j + 1)] = '#F9D5D3'
         t.fills.update({(self.n + 1, 0): '#F2F2F2'})
@@ -60,8 +59,7 @@ class DiskChart(El):
         return self.height(s, w)
 
 class Raid(El):
-    """RAID disk/strip grid. grid[r][c] = strip label; failed = failed column indexes; diag[r][c] = diagonal group
-    used to colour each strip (None = no colour)."""
+    """RAID disk/strip grid. grid[r][c] = strip label; failed = failed column indexes; diag[r][c] = diagonal group used to colour each strip (None = no colour)."""
     PAL = ['#A6A6A6', '#2F6FED', '#FFC000', '#E03C31', '#70AD47', '#9E5FC9', '#ED7D31', '#4BB4C4']
     def __init__(self, heads, grid, failed=(), diag=None, cell=26, title=None):
         self.heads, self.grid, self.failed, self.diag, self.cell, self.title = heads, grid, set(failed), diag, cell, title
@@ -91,9 +89,7 @@ class Raid(El):
         return self.height(s, w)
 
 class Addr(El):
-    """Multilevel paging address translation.
-    fields: [(label, bits)] outermost..offset ; mult: list of multipliers for each table index (e.g. 'x8');
-    base: multiplier applied to base addresses (e.g. 'x2^13'); names: table names."""
+    """Multilevel paging address translation. fields: [(label, bits)] outermost..offset ; mult: list of multipliers for each table index (e.g. 'x8'); base: multiplier applied to base addresses (e.g. 'x2^13'); names: table names."""
     def __init__(self, fields, mults, base, names=None, frame_label='Frame', h=190, reg='PDBR'):
         self.fields, self.mults, self.base, self.names, self.fl, self.h, self.reg = fields, mults, base, names, frame_label, h, reg
     def height(self, s, w): return self.h + 6

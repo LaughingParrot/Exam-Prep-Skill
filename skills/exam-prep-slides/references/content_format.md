@@ -25,13 +25,9 @@ SLIDE_MAP = 'work/_slide_map.json'                # optional: reuse the map insp
 ```
 
 ## Templates
-Every inserted slide copies the slide it follows, read from the slide map (`scripts/templates.py`): page size,
-background colour or picture, coloured bands and logos at the top and bottom, title font, size, colour, position and
-alignment, body font, size and colour, first- and second-level bullets, and the style of the nearest table. Anything
-the anchor lacks comes from the nearest slide that has it. Check with `inspect_slides.py --style <pages>`.
+Every inserted slide copies the slide it follows, read from the slide map (`scripts/templates.py`): page size, background colour or picture, coloured bands and logos at the top and bottom, title font, size, colour, position and alignment, body font, size and colour, first- and second-level bullets, and the style of the nearest table. Anything the anchor lacks comes from the nearest slide that has it. Check with `inspect_slides.py --style <pages>`.
 
-Override only when the automatic look is wrong. Built-in presets (720 × 540, scaled to the deck's size): `arial`,
-`calibri`, `brown`, `green`, `blue`. A hand-made look starts from the defaults:
+Override only when the automatic look is wrong. Built-in presets (720 × 540, scaled to the deck's size): `arial`, `calibri`, `brown`, `green`, `blue`. A hand-made look starts from the defaults:
 
 ```python
 register_template('navy', tfont='Sans', tbold=True, tsize=32, tcolor='#1F3864', talign='c', ttop=30,
@@ -41,8 +37,7 @@ register_template('navy', tfont='Sans', tbold=True, tsize=32, tcolor='#1F3864', 
                   table=dict(font='Sans', header_fill='#DCE6F1', grid='#7F7F7F'))
 TPL = {489: 'navy'}
 ```
-All positions are points from the slide's top-left. Fonts are families: `Sans` (Arial metrics), `Serif` (Times),
-`Cal` (Calibri), `Mono`; bold and italic are separate flags.
+All positions are points from the slide's top-left. Fonts are families: `Sans` (Arial metrics), `Serif` (Times), `Cal` (Calibri), `Mono`; bold and italic are separate flags.
 
 ## Question units
 ```python
@@ -53,20 +48,11 @@ add(P, 'Q2', 16, 'mlpaging', 1, [2, 3],            # source, label, marks (None 
     ai=False, hint='one-line intuition shown on the question slide', taught=[476, 478])
 U[-1]['A2'] = [...]                                 # optional second solution group ("contd.")
 ```
-- `taught=[pages]`: original slides outside the topic's range that this question needs. Find them with
-  `inspect_slides.py --suggest "question text"` and keep only the ones that really teach it. With the topic's
-  `slides=` they decide the KEY / SKIM / SKIP tags.
+- `taught=[pages]`: original slides outside the topic's range that this question needs. Find them with `inspect_slides.py --suggest "question text"` and keep only the ones that really teach it. With the topic's `slides=` they decide the KEY / SKIM / SKIP tags.
 - Footer = file name, question number and pages; the source title, date and marks appear only when given.
-- **No marks stated:** pass `marks=None, size='small'|'mid'|'big'`. Judge the size from the size and depth of the solution,
-  comparing with the questions of the marked sources. `marks.py` turns each size into marks from the stated marks of
-  all sources (tertiles; each size = the median of its group, e.g. small 2, mid 5, big 10). If no source states any
-  marks, the AI's size still decides and the default scale 2 / 5 / 10 is used and labelled as a default.
-  The index sheet shows `Marks (stated)`, `Size`, `Marks (estimated from size)` and `Marks (combined)`, plus a
-  `Marks scale` sheet. All shares and rankings use the combined marks; stated marks are never changed.
-- `ai=False`: everything is transcribed from the official key. `ai='part'`: key + AI lines, each AI line ends
-  with `<super>*</super>` (use `AI(text)`). `ai=True` or `akp=[]`: solved by AI; title gets `*` and a footnote.
-- Keep the question's structure: same wording, sub-parts, order and given data; tables with the same rows, columns,
-  merged cells and blank cells; diagrams with the same boxes, labels and arrows.
+- **No marks stated:** pass `marks=None, size='small'|'mid'|'big'`. Judge the size from the size and depth of the solution, comparing with the questions of the marked sources. `marks.py` turns each size into marks from the stated marks of all sources (tertiles; each size = the median of its group, e.g. small 2, mid 5, big 10). If no source states any marks, the AI's size still decides and the default scale 2 / 5 / 10 is used and labelled as a default. The index sheet shows `Marks (stated)`, `Size`, `Marks (estimated from size)` and `Marks (combined)`, plus a `Marks scale` sheet. All shares and rankings use the combined marks; stated marks are never changed.
+- `ai=False`: everything is transcribed from the official key. `ai='part'`: key + AI lines, each AI line ends with `<super>*</super>` (use `AI(text)`). `ai=True` or `akp=[]`: solved by AI; title gets `*` and a footnote.
+- Keep the question's structure: same wording, sub-parts, order and given data; tables with the same rows, columns, merged cells and blank cells; diagrams with the same boxes, labels and arrows.
 - Text uses ReportLab mini-markup: `<b>`, `<i>`, `<super>`, `<sub>`; escape `<` as `&lt;`.
 - Text size defaults to the deck's body size (kept between 14 and 20 pt); pass a size only to change it.
 - Content flows onto extra "(contd.)" slides automatically; tables and code split by rows.
@@ -77,15 +63,11 @@ annotate(2, (268, 183, 314, 312), 'Short note: the missing step or reason.',    
          idea=[T('Why …', 20), B('Step 1 …', 18)], title='Short idea title')   # used only if the note does not fit
 annotate(7, 'text found on the slide', 'Note text.')                                  # target as a string to search for
 ```
-- `target` is `(x0, top, x1, bottom)` in points, origin at the slide's top-left. The slide map holds every text line's
-  box (`lines` of each page in `_slide_map.json`), or give a string found on the slide.
-- The note is drawn like `N(...)` with an orange outline round the target and a straight arrow. `annot.place()` renders
-  the slide and chooses the spot, so there are no x/y arguments. The note, outline and arrow never cover slide content.
-- When no spot works (or the text is over four lines) the build prints `note not placed` and inserts an IDEA slide
-  after the slide instead, from `idea=` (default: a slide holding the note text). `idea_only=True` forces this.
+- `target` is `(x0, top, x1, bottom)` in points, origin at the slide's top-left. The slide map holds every text line's box (`lines` of each page in `_slide_map.json`), or give a string found on the slide.
+- The note is drawn like `N(...)` with an orange outline round the target and a straight arrow. `annot.place()` renders the slide and chooses the spot, so there are no x/y arguments. The note, outline and arrow never cover slide content.
+- When no spot works (or the text is over four lines) the build prints `note not placed` and inserts an IDEA slide after the slide instead, from `idea=` (default: a slide holding the note text). `idea_only=True` forces this.
 - Several notes on one slide are placed one after another and avoid each other.
-- Idea slides copy the annotated slide's look (or `tpl='name'`). Solve pages for the same anchor follow them.
-  Idea pages are labelled `<slide>-I<k>`; solve pages keep `<slide>-S<k>` and are numbered separately.
+- Idea slides copy the annotated slide's look (or `tpl='name'`). Solve pages for the same anchor follow them. Idea pages are labelled `<slide>-I<k>`; solve pages keep `<slide>-S<k>` and are numbered separately.
 - An annotated slide is always tagged KEY: a question depends on it.
 - Corner tags and their colours are fixed in `scripts/tags.py` (KEY, SKIM, SKIP, SOLVE, IDEA); configs do not change them.
 
@@ -109,5 +91,4 @@ annotate(7, 'text found on the slide', 'Note text.')                            
 | `Graph(nodes{name:(x,y,'P'|'R',instances)}, edges)` | resource-allocation graph |
 | `banker_rows(names, avail, alloc, need, order)` | Banker safety table rows |
 
-Glyphs ⊕ ⇒ ∴ ⌈ ⌉ ✗ → ≤ ≥ are switched to DejaVu automatically (`SPECIAL` in `scripts/fonts.py`); everything else uses
-Liberation (Arial/Times metrics) or Carlito (Calibri metrics), with the Windows/macOS originals as fallbacks.
+Glyphs ⊕ ⇒ ∴ ⌈ ⌉ ✗ → ≤ ≥ are switched to DejaVu automatically (`SPECIAL` in `scripts/fonts.py`); everything else uses Liberation (Arial/Times metrics) or Carlito (Calibri metrics), with the Windows/macOS originals as fallbacks.

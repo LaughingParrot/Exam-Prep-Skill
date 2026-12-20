@@ -4,8 +4,7 @@ FAR = 10 ** 9
 
 
 def replace(refs, n, alg):
-    """Page replacement with n frames; alg is 'FIFO', 'LRU', 'MRU' or 'OPT'.
-    Returns (fault count, [(page, frames after it, fault?)] per reference)."""
+    """Page replacement with n frames; alg is 'FIFO', 'LRU', 'MRU' or 'OPT'. Returns (fault count, [(page, frames after it, fault?)] per reference)."""
     frames, loaded, used, hist, faults = [], {}, {}, [], 0
     for t, p in enumerate(refs):
         hit = p in frames
@@ -38,8 +37,7 @@ def moves(start, seq):
 
 
 def buddy(total, ops):
-    """Buddy system. ops: ('req', name, size) or ('rel', name), sizes in K.
-    Returns [(label, [(block size, owner or '', used?)])] after each operation."""
+    """Buddy system. ops: ('req', name, size) or ('rel', name), sizes in K. Returns [(label, [(block size, owner or '', used?)])] after each operation."""
     blocks = [[0, total, None]]                             # [start, size, owner]
 
     def power_of_two(x):
@@ -83,8 +81,7 @@ def buddy(total, ops):
 
 
 def raid_dp_peel(eqs, unknown):
-    """Recover lost strips one at a time. eqs: {name: strips whose XOR is 0 (parity strip included)}.
-    Returns ([(equation, recovered strip, the other strips)], strips still unknown)."""
+    """Recover lost strips one at a time. eqs: {name: strips whose XOR is 0 (parity strip included)}. Returns ([(equation, recovered strip, the other strips)], strips still unknown)."""
     unknown, steps = set(unknown), []
     while unknown:
         for name, strips in eqs.items():

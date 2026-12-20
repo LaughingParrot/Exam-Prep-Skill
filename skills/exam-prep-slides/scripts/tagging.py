@@ -1,10 +1,8 @@
 """Corner tag of every original slide (KEY / SKIM / SKIP, see tags.py), decided from the questions.
 
-Each question unit says which slides teach it (add(..., taught=[pages])); a topic's slides=(a, b) count as taught
-by every question of that topic (a topic with only anchor= counts its anchor slide). Then, for each slide:
+Each question unit says which slides teach it (add(..., taught=[pages])); a topic's slides=(a, b) count as taught by every question of that topic (a topic with only anchor= counts its anchor slide). Then, for each slide:
   KEY   taught by at least one question worth more than SMALL marks, or carries an annotation (a question needs it)
-  SKIM  taught only by small questions (<= SMALL marks), or an untaught content slide in a chapter that has questions,
-        or a divider / summary slide
+  SKIM  taught only by small questions (<= SMALL marks), or an untaught content slide in a chapter that has questions, or a divider / summary slide
   SKIP  admin or agenda slides, and every slide of a chapter that no question touches
 RANGES = [(first, last, 'K'|'S'|'X')] in config.py overrides the result for the pages it covers.
 """

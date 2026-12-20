@@ -5,8 +5,7 @@ Font families (ReportLab names):
   Cal   Calibri metrics (Carlito)            Mono   DejaVu Sans Mono
   DV    DejaVu Sans, used for symbols the other fonts lack (see SPECIAL)
 
-Each style lists the preferred file first, then metric-compatible system fonts, so the same code runs on Linux,
-Windows and macOS. Set EXAM_PREP_FONT_DIR to add a folder to search.
+Each style lists the preferred file first, then metric-compatible system fonts, so the same code runs on Linux, Windows and macOS. Set EXAM_PREP_FONT_DIR to add a folder to search.
 """
 import os
 import re
@@ -60,9 +59,7 @@ def _find(*names):
     for name in names:
         if name.lower() in _index:
             return _index[name.lower()]
-    raise FileNotFoundError(f'None of the fonts {names} was found. Install Liberation, Carlito and DejaVu fonts '
-                            '(Debian/Ubuntu: apt install fonts-liberation fonts-crosextra-carlito fonts-dejavu-core) '
-                            'or set EXAM_PREP_FONT_DIR to a folder that holds them.')
+    raise FileNotFoundError(f'None of the fonts {names} was found. Install Liberation, Carlito and DejaVu fonts (Debian/Ubuntu: apt install fonts-liberation fonts-crosextra-carlito fonts-dejavu-core) or set EXAM_PREP_FONT_DIR to a folder that holds them.')
 
 
 def register():

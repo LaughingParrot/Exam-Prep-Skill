@@ -1,5 +1,4 @@
-"""The corner tags, defined once. Every tag has a fixed colour, label and meaning; the legend page, the corner
-triangles and the label prefixes all come from here. Do not restyle a tag in a config or add ad-hoc tags.
+"""The corner tags, defined once. Every tag has a fixed colour, label and meaning; the legend page, the corner triangles and the label prefixes all come from here. Do not restyle a tag in a config or add ad-hoc tags.
 
 key  colour    label    drawn on                         meaning
 K    green     KEY      original slide                   exam topic: past papers ask it

@@ -16,8 +16,7 @@ def load_config(path):
     spec = importlib.util.spec_from_file_location('cfg', path)
     cfg = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(cfg)
-    defaults = dict(TPL={}, RANGES=None, CHAPTERS=None, ANNOTS=[], U=[], TOPICS={}, PAPERS={}, ORDER=[],
-                    OUT_NAME='Slides with solve pages.pdf', INDEX_NAME='Question index.xlsx', SLIDE_MAP=None)
+    defaults = dict(TPL={}, RANGES=None, CHAPTERS=None, ANNOTS=[], U=[], TOPICS={}, PAPERS={}, ORDER=[], OUT_NAME='Slides with solve pages.pdf', INDEX_NAME='Question index.xlsx', SLIDE_MAP=None)
     for k, v in defaults.items():
         if not hasattr(cfg, k):
             setattr(cfg, k, v)

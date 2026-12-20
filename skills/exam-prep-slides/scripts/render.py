@@ -2,8 +2,7 @@
 
 A slide is drawn in two layers:
   1. the frame, in real page points: background, copied bands and logos, the title, the small source footer;
-  2. the content, in LOGICAL points: the page is scaled so its height is always 540, so element sizes mean the same
-     on 4:3 (720x540), 16:9 (960x540) or any larger export (e.g. 1280x720).
+  2. the content, in LOGICAL points: the page is scaled so its height is always 540, so element sizes mean the same on 4:3 (720x540), 16:9 (960x540) or any larger export (e.g. 1280x720).
 
 Elements (all have height(s, w), draw(s, x, y, w) -> height used, and optionally split(s, w, room) -> (a, b)):
   Text  Note  Gap  Code  Table  Row  Diagram          (OS-specific diagrams live in elements_os.py)
@@ -35,8 +34,7 @@ def col(c):
 
 def P(text, font, size, color, lead=None, align=TA_LEFT, indent=0, first=0):
     """A wrapped paragraph (ReportLab mini-markup allowed: <b>, <i>, <super>, <font color=...>)."""
-    style = ParagraphStyle('p', fontName=font, fontSize=size, leading=lead or size * 1.22, textColor=col(color),
-                           alignment=align, leftIndent=indent, firstLineIndent=first)
+    style = ParagraphStyle('p', fontName=font, fontSize=size, leading=lead or size * 1.22, textColor=col(color), alignment=align, leftIndent=indent, firstLineIndent=first)
     return Paragraph(fix(text), style)
 
 
@@ -50,8 +48,7 @@ def fit(text, font, size, width, smallest=6):
 # ---------------------------------------------------------------------------------------------------- the slide
 
 class Slide:
-    """One inserted slide. After frame(), content is drawn in logical points: x from 0 to self.w_logical,
-    y from 540 (top) down; self.x0/x1 bound the content and self.y is the next free line."""
+    """One inserted slide. After frame(), content is drawn in logical points: x from 0 to self.w_logical, y from 540 (top) down; self.x0/x1 bound the content and self.y is the next free line."""
 
     def __init__(self, c, tpl, title, footer, footnote=None):
         self.c, self.tpl, self.t = c, tpl, TEMPLATES[tpl]
@@ -99,8 +96,7 @@ class Slide:
             c.drawString(left, base, self.title)
 
         # source footer, just above any bottom band copied from the deck
-        bottom_decor = [top for _, top, _, _, _ in t['rects'] if top > H * 0.85] + \
-                       [top for _, _, top, _, _ in t['images'] if top > H * 0.85]
+        bottom_decor = [top for _, top, _, _, _ in t['rects'] if top > H * 0.85] + [top for _, _, top, _, _ in t['images'] if top > H * 0.85]
         fy = (H - min(bottom_decor) + 3) if bottom_decor else 8 * self.k
         fsize = 7.5 * self.k
         c.setFont('Sans', fsize)
@@ -141,8 +137,7 @@ class El:
 class Text(El):
     """A paragraph. size=None uses the deck's body size; bullet=True draws the deck's bullet (level lvl 0 or 1)."""
 
-    def __init__(self, text, size=None, bold=False, color=None, italic=False, indent=0, bullet=None, lvl=0, after=4,
-                 align='l'):
+    def __init__(self, text, size=None, bold=False, color=None, italic=False, indent=0, bullet=None, lvl=0, after=4, align='l'):
         self.text, self.size, self.bold, self.color, self.italic = text, size, bold, color, italic
         self.indent, self.bullet, self.lvl, self.after, self.align = indent, bullet, lvl, after, align
 
@@ -151,8 +146,7 @@ class Text(El):
 
     def _para(self, s):
         left = self.indent + self.lvl * 24 + (20 if self.bullet else 0)
-        return P(self.text, s.font_for(self.bold, self.italic), self._size(s), self.color or s.body, indent=left,
-                 align=TA_CENTER if self.align == 'c' else TA_LEFT)
+        return P(self.text, s.font_for(self.bold, self.italic), self._size(s), self.color or s.body, indent=left, align=TA_CENTER if self.align == 'c' else TA_LEFT)
 
     def height(self, s, w):
         return self._para(s).wrap(w, 10000)[1] + self.after
@@ -239,8 +233,7 @@ class Code(El):
             column, row = divmod(i, per)
             bold = line.startswith('**')
             c.setFont('Mono-B' if bold else 'Mono', self.size)
-            c.drawString(x + 8 + column * w / self.cols, y - 6 - (row + 1) * self._lead() + self.size * 0.25,
-                         line[2:] if bold else line)
+            c.drawString(x + 8 + column * w / self.cols, y - 6 - (row + 1) * self._lead() + self.size * 0.25, line[2:] if bold else line)
         return h
 
 
@@ -255,8 +248,7 @@ class Table(El):
       '!text'    a cell starting with ! is drawn in red (a key value or a slip)
       Font and colours follow the deck's own tables (template 'table'), else the defaults."""
 
-    def __init__(self, rows, size=14, header=1, colw=None, fills=None, boldrows=(), align='c', title=None, maxw=None,
-                 firstcol_bold=False, rowh=None, spans=None):
+    def __init__(self, rows, size=14, header=1, colw=None, fills=None, boldrows=(), align='c', title=None, maxw=None, firstcol_bold=False, rowh=None, spans=None):
         self.rows = [['' if v is None else str(v) for v in r] for r in rows]
         width = max(len(r) for r in self.rows)
         self.rows = [r + [''] * (width - len(r)) for r in self.rows]
@@ -265,8 +257,7 @@ class Table(El):
         self.fcb, self.rowh, self.spans = firstcol_bold, rowh, dict(spans or {})
 
     def _copy(self, rows, fills, boldrows, spans, title):
-        return Table(rows, self.size, self.header, self.colw, fills, boldrows, self.align, title, self.maxw, self.fcb,
-                     self.rowh, spans)
+        return Table(rows, self.size, self.header, self.colw, fills, boldrows, self.align, title, self.maxw, self.fcb, self.rowh, spans)
 
     def _covered(self):
         """Cells hidden under a merged cell."""
@@ -318,16 +309,13 @@ class Table(El):
         if n <= self.header + 1 or n >= len(self.rows):
             return None
         h = self.header
-        top = self._copy(self.rows[:n], {k: v for k, v in self.fills.items() if k[0] < n},
-                         [r for r in self.boldrows if r < n], {k: v for k, v in self.spans.items() if k[0] < n},
-                         self.title)
+        top = self._copy(self.rows[:n], {k: v for k, v in self.fills.items() if k[0] < n}, [r for r in self.boldrows if r < n], {k: v for k, v in self.spans.items() if k[0] < n}, self.title)
         moved = lambda r: r - n + h
         fills = {k: v for k, v in self.fills.items() if k[0] < h}
         fills.update({(moved(r), c): v for (r, c), v in self.fills.items() if r >= n})
         spans = {k: v for k, v in self.spans.items() if k[0] < h}
         spans.update({(moved(r), c): v for (r, c), v in self.spans.items() if r >= n})
-        rest = self._copy(self.rows[:h] + self.rows[n:], fills,
-                          [r for r in self.boldrows if r < h] + [moved(r) for r in self.boldrows if r >= n], spans, None)
+        rest = self._copy(self.rows[:h] + self.rows[n:], fills, [r for r in self.boldrows if r < h] + [moved(r) for r in self.boldrows if r >= n], spans, None)
         return top, rest
 
     def draw(self, s, x, y, w):
@@ -419,8 +407,7 @@ class Diagram(El):
         nd = self.nodes[n]
         cx, cy = x + nd['at'][0] * w, y - nd['at'][1] * h
         shape = nd.get('shape', 'box')
-        tw = max((pdfmetrics.stringWidth(t, s.font_for(), self.size) for t in str(nd.get('text', '')).split('\n')),
-                 default=0)
+        tw = max((pdfmetrics.stringWidth(t, s.font_for(), self.size) for t in str(nd.get('text', '')).split('\n')), default=0)
         lines = max(1, len(str(nd.get('text', '')).split('\n')))
         bw = nd.get('w') or max(36, tw + 16)
         bh = nd.get('h') or max(24, lines * self.size * 1.25 + 10)
@@ -510,8 +497,7 @@ class Diagram(El):
 # ---------------------------------------------------------------------------------------------------- page flow
 
 def flow(c, tpl, title, footer, elements, footnote=None):
-    """Lay the elements on as many slides as needed (title gets ' (contd.)' after the first). Returns the slide count.
-    An element too tall for an empty slide that cannot split is scaled down to fit."""
+    """Lay the elements on as many slides as needed (title gets ' (contd.)' after the first). Returns the slide count. An element too tall for an empty slide that cannot split is scaled down to fit."""
     pages, queue, first = 0, list(elements), True
     while queue or first:
         s = Slide(c, tpl, title + ('' if first else ' (contd.)'), footer, footnote)

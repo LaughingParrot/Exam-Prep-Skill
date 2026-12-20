@@ -1,8 +1,7 @@
 """Read a slide deck once (the slide map) and report what the other steps need.
 
 usage: python3 inspect_slides.py SLIDES.pdf OUT_DIR [options]
-  (no option)        build or reuse OUT_DIR/_slide_map.json; write OUT_DIR/titles.txt (page: kind | title) and
-                     OUT_DIR/outline.json (all bookmarks with depth); print the bookmarks and the page size
+  (no option)        build or reuse OUT_DIR/_slide_map.json; write OUT_DIR/titles.txt (page: kind | title) and OUT_DIR/outline.json (all bookmarks with depth); print the bookmarks and the page size
   --ocr-empty        OCR slides with no text (needs pdftoppm + tesseract)
   --style 50,62      print the measured look of these slides (title, body, bullets, background, tables)
   --check            the user says the bookmarks are right: only check they point at existing pages, in order
@@ -64,10 +63,7 @@ def main():
         for n in (int(x) for x in option(args, '--style').split(',')):
             name = templates.from_map(m, n, pdf, out)
             t = templates.TEMPLATES[name]
-            print(f'{n}: title {t["tfont"]} {t["tsize"]:g}pt {t["tcolor"]} bold={t["tbold"]} align={t["talign"]} '
-                  f'top={t["ttop"]:g} | body {t["font"]} {t["size"]:g}pt {t["body"]} | bullets {t["bullet"]} '
-                  f'{t["bcolor"]} / {t["bullet2"]} {t["b2color"]} | background {t["background_image"] or t["background"]}'
-                  f' | {len(t["rects"])} bands, {len(t["images"])} logos | table {t["table"]}')
+            print(f'{n}: title {t["tfont"]} {t["tsize"]:g}pt {t["tcolor"]} bold={t["tbold"]} align={t["talign"]} top={t["ttop"]:g} | body {t["font"]} {t["size"]:g}pt {t["body"]} | bullets {t["bullet"]} {t["bcolor"]} / {t["bullet2"]} {t["b2color"]} | background {t["background_image"] or t["background"]} | {len(t["rects"])} bands, {len(t["images"])} logos | table {t["table"]}')
 
     if '--check' in args:
         problems = chapters.check_pages(m)

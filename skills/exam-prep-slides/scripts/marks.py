@@ -1,16 +1,12 @@
 """Marks used for the weightage, including questions whose source states no marks.
 
-A question with stated marks keeps them. A question without marks carries a size set by the AI ('small' | 'mid' |
-'big', judged from the size and depth of its solution) and gets the marks typical of that size:
+A question with stated marks keeps them. A question without marks carries a size set by the AI ('small' | 'mid' | 'big', judged from the size and depth of its solution) and gets the marks typical of that size:
 
-  1. Every question with stated marks is sorted into small / mid / big by tertiles of the stated marks, across all
-     attached sources (the lowest third is small, the highest third big).
+  1. Every question with stated marks is sorted into small / mid / big by tertiles of the stated marks, across all attached sources (the lowest third is small, the highest third big).
   2. Each size's marks = the median of the stated marks in that group (e.g. small 2, mid 5, big 10).
-  3. A size with no stated question borrows the nearest size's marks. If no source states any marks, defaults are used
-     (small 2, mid 5, big 10) and the scale is labelled as a default.
+  3. A size with no stated question borrows the nearest size's marks. If no source states any marks, defaults are used (small 2, mid 5, big 10) and the scale is labelled as a default.
 
-apply(U) fills u['size'], u['est'] (marks estimated from size, None when marks are stated) and u['m'] (the combined
-marks used in every share and ranking), and returns (table, info) for the 'Marks scale' sheet.
+apply(U) fills u['size'], u['est'] (marks estimated from size, None when marks are stated) and u['m'] (the combined marks used in every share and ranking), and returns (table, info) for the 'Marks scale' sheet.
 """
 from statistics import median
 
