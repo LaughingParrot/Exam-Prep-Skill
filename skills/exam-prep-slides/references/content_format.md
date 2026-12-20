@@ -18,8 +18,6 @@ TOPICS = {'mlpaging': dict(bm='8__Memory_Management', name='Multilevel Paging', 
 #   bm must equal a top-level bookmark title exactly; anchor = solve pages go right AFTER this original slide
 TPL = {489: 'arial', 556: 'green', ...}           # template per anchor (see below)
 RANGES = [(1, 3, 'X'), (4, 22, 'S'), (472, 491, 'K'), ...]   # cover every page 1..N ; K=KEY S=SKIM X=SKIP
-VIDEOS = {'mlpaging': 'https://www.youtube.com/results?search_query=gate+smashers+multilevel+paging'}
-THIN = {'mlpaging', 'raiddp'}                     # topics the slides explain poorly (video needed)
 ```
 
 ## Templates

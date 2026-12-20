@@ -40,14 +40,20 @@ The content format is in `references/content_format.md`; read it before writing 
 - **Type and redraw everything; never paste scans.** Work from the question paper and answer key, but rebuild their content on the slide:
   - **Text** is typed. Retype handwritten or scanned text as typed characters. Never paste handwriting or an image of text.
   - **Tables, diagrams, flowcharts and frame traces** are redrawn with the element classes, in the same style as the same kind of element on the nearest slides (line weight, colours, fonts, shapes).
+- **Keep each question's structure exactly as in its source.** Only the look changes (typed and redrawn); the content and layout do not:
+  - the same wording, sub-part labels and order, numbering, options and given data;
+  - tables with the same rows, columns, headers and merged cells, and blank cells left blank on the question slide (the solution slide shows the same table filled in);
+  - diagrams and flowcharts with the same boxes, labels, arrows and arrangement.
 - **Do not change official answers.** Transcribe them as written, even when they have small slips. Add a concise ▸ side note (`N(...)`) for a missing step or a slip. A note must never replace or rewrite the key's answer.
 - **Mark AI work with a small * and a footnote, not in large text.** A question the key does not answer is solved by
   AI with the method the slides teach (`ai=True`). Lines added to a partial key use `AI()` / `<super>*</super>` (`ai='part'`).
-- **Put sources only in the small footer:** file name, question number, and the page of the question and of its answer. Add the title, date or marks only if the file states them. Take them from the file name or the file's own heading, whichever is meaningful, and never guess a missing part. This holds for any source: past papers, practice papers, tutorial sheets or loose practice questions.
+- **Put sources only in the small footer:** the question's file name, question number and page, and the answer's file name and page. The answer can be in a different file (a separate key, a solutions booklet) and on a different page, so always name both. Add the title, date or marks only if the file states them. Take them from the file name or the file's own heading, whichever is meaningful, and never guess a missing part. This holds for any source: past papers, practice papers, tutorial sheets or loose practice questions.
 - **Questions with no stated marks get a size, not a made-up mark.** Set `size='small'|'mid'|'big'` from the size and depth of the solution, judged against the marked questions in the other sources (if none state marks, use your own judgement). `scripts/marks.py` turns each size into marks from the stated marks (small about 2-3, mid about 5, big about 10-15 in a typical paper), and the index sheet shows stated, estimated and combined marks side by side. Never overwrite stated marks.
-- **Order newest paper first** inside each topic, and weight newer papers more in the priority ranking
-  (e.g. last year ×3, the year before ×2, older ×1).
-- **Match each paper to its key by file name**, not by the paper's own heading, which can be wrong.
+- **Order and weight by recency.** Inside each topic, list past exam papers first, newest first, and weight newer ones more in the priority ranking (e.g. last year ×3, the year before ×2, older ×1). Then list the other material (practice sheets, tutorial sheets, loose questions) the same way, newest first, with the same kind of weights.
+  - A practice sheet made specially for this course (not copied from a book) counts as recent, so give it the weight of the newest paper.
+  - Material from a book or another course counts as old: give it the lowest weight (×1).
+  - If a sheet has no date, judge from its content and file name whether it is custom-made, and say what you assumed in the final reply.
+- **Match each paper to its key by file name when the names clearly pair up.** If the names do not say, check the paper's own heading, then other evidence (course code, date, part or section, question numbers and marks, the key's first page quoting the question). A heading can be wrong, so accept a match only when at least two things agree, and say in the final reply which matches you were unsure of.
 
 ## Workflow (use a task list; this is long work)
 1. **Inventory the slides.** Run `python3 scripts/inspect_slides.py SLIDES.pdf work --ocr-empty`. Read `work/titles.txt`
@@ -65,7 +71,7 @@ The content format is in `references/content_format.md`; read it before writing 
    in Python. A disagreement with the key becomes a side note; the key's text stays.
 5. **Define topics.** Each topic has a heading name, its bookmark, the slide range that teaches it and an anchor page
    (the last slide of that range; solve pages go right after it). Topics not in the slides anchor at the end of
-   their closest bookmark and get a video link.
+   their closest bookmark.
 6. **Tag every original slide** in `RANGES`:
    - **K (KEY):** taught topic that past papers ask.
    - **S (SKIM):** background, or 1–2 mark theory.
@@ -74,8 +80,7 @@ The content format is in `references/content_format.md`; read it before writing 
    While tagging, apply the gap test to each K/S slide: flag it only if a missing step or reason would stop a student
    answering an asked question. Most slides get nothing. For each flagged slide, decide: annotation (free space,
    short fix) or idea slide (no space, or a longer explanation).
-7. **Write `config.py`** with PAPERS, ORDER, TOPICS, TPL, RANGES, VIDEOS (YouTube *search* URLs; do not invent video
-   IDs; channels like Gate Smashers or Neso Academy are fine as search words), THIN, and one `add(...)` per question
+7. **Write `config.py`** with PAPERS, ORDER, TOPICS, TPL, RANGES, and one `add(...)` per question
    or sub-question group. Group 1-mark items of the same topic and paper together. Use tables and diagrams wherever
    the key used them. Add the `annotate(...)` calls flagged in step 6.
 8. **Build:** run `python3 scripts/assemble.py config.py OUT` then `python3 scripts/build_index.py config.py OUT`.

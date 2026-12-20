@@ -1,7 +1,7 @@
 """Build the weightage + question index workbook (.xlsx) from the same CONFIG used by assemble.py.
 usage: python3 build_index.py CONFIG_MODULE_PATH OUT_DIR      (run assemble.py first: needs OUT_DIR/records.json)
-Optional in CONFIG: VIDEOS = {topic_key: youtube_search_url}, THIN = {topic keys the slides cover poorly}"""
-import sys, os, json, importlib.util
+"""
+import sys, os, re, json, importlib.util
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 cfg_path, OUT = sys.argv[1], sys.argv[2]
@@ -12,7 +12,6 @@ U, TOPICS, PAPERS, ORDER = cfg.U, cfg.TOPICS, cfg.PAPERS, cfg.ORDER
 import marks as _marks
 MARK_TABLE, MARK_INFO = _marks.apply(U)
 R = json.load(open(f'{OUT}/records.json')); BMP = json.load(open(f'{OUT}/bookmark_pages.json'))
-VIDEOS, THIN = getattr(cfg, 'VIDEOS', {}), set(getattr(cfg, 'THIN', []))
 W8 = {p: PAPERS[p].get('weight', 1) for p in ORDER}
 TOT = sum(u['m'] for u in U); RTOT = sum(u['m'] * W8[u['paper']] for u in U)
 r = PdfReader(cfg.SLIDES); bms = [(x.title, r.get_destination_page_number(x) + 1) for x in r.outline if not isinstance(x, list)]
@@ -56,8 +55,11 @@ for t, p in bms:
     us = [u for u in U if TOPICS[u['topic']]['bm'] == t]
     if not us: continue
     us.sort(key=lambda u: (TOPICS[u['topic']]['anchor'], order.index(u['topic']), ORDER.index(u['paper']), u['q']))
-    s = wb.create_sheet(t[:31])
-    hdr(s, ['Heading', 'Slides to read', 'Paper', 'Date', 'Q no.', 'Marks (stated)', 'Size', 'Marks (estimated from size)', 'Marks (combined)', 'Question file & page', 'Answer source', 'Answer type', 'Solve pages (label)', 'PDF pages', 'Need video?', 'Video'])
+    name = re.sub(r'[:\\/?*\[\]]', '-', t)[:31].strip() or 'Chapter'        # Excel forbids : \ / ? * [ ] and >31 chars
+    k = 2
+    while name in wb.sheetnames: name = f'{name[:28]} ({k})'; k += 1
+    s = wb.create_sheet(name)
+    hdr(s, ['Heading', 'Slides to read', 'Paper', 'Date', 'Q no.', 'Marks (stated)', 'Size', 'Marks (estimated from size)', 'Marks (combined)', 'Question file & page', 'Answer source', 'Answer type', 'Solve pages (label)', 'PDF pages'])
     for u in us:
         rec = R[f"{u['paper']}|{u['q']}"]; P = PAPERS[u['paper']]
         if u['ai'] is True or not u['akp']: src, typ = 'Not in answer key', 'Solved by AI*'
@@ -65,9 +67,7 @@ for t, p in bms:
         row = s.max_row + 1
         s.append([TOPICS[u['topic']]['name'], TOPICS[u['topic']]['slides'], u['paper'], P.get('date', ''), u['q'], u['marks'] if u['marks'] is not None else '', u['size'].title(),
                   u['est'] if u['est'] is not None else '', f'=IF(F{row}<>"",F{row},H{row})', f"{P['qfile']} p.{u['qp']}", src, typ,
-                  f"{rec['label_from']} to {rec['label_to']}", f"{rec['abs_from']}-{rec['abs_to']}", 'Yes - slides thin' if u['topic'] in THIN else 'Optional', None])
-        if u['topic'] in VIDEOS:
-            c = s.cell(row=s.max_row, column=16, value='YouTube search'); c.hyperlink = VIDEOS[u['topic']]; c.font = Font(color='0563C1', underline='single')
+                  f"{rec['label_from']} to {rec['label_to']}", f"{rec['abs_from']}-{rec['abs_to']}"])
     m = s.max_row; s.append([None, None, None, None, 'Total', f'=SUM(F2:F{m})', None, f'=SUM(H2:H{m})', f'=SUM(I2:I{m})'])
     s.freeze_panes = 'B2'
 ms = wb.create_sheet('Marks scale'); hdr(ms, ['Size', 'Marks used', 'Based on'])

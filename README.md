@@ -34,7 +34,7 @@ Your original slides are never changed (only the small corner tag is added) and 
 | Output | What's inside |
 |---|---|
 | **Study copy of the slides** (PDF) | Original slides + KEY/SKIM/SKIP tags, a legend after slide 1, practice sets after each topic (newest paper first), solutions copied from the official key, red bookmarks for every practice set |
-| **Question index** (.xlsx) | Bookmark weightage, topic weightage with priority, one sheet per chapter with every question, its source pages and practice pages, and video links for topics the slides explain poorly |
+| **Question index** (.xlsx) | Bookmark weightage, topic weightage with priority, one sheet per chapter with every question, its source pages and practice pages |
 | **Chat summary** | The weightage table, the top topics to study, and anything you should double-check (answer keys that look wrong, unreadable marks) |
 
 ### Honest about AI answers
