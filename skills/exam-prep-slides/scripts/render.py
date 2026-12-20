@@ -1,4 +1,4 @@
-"""Slide renderer: draws practice slides in the look of the surrounding slides."""
+"""Slide renderer: draws solve and idea slides in the look of the surrounding slides."""
 import math
 from reportlab.pdfgen import canvas
 from reportlab.lib.colors import Color, HexColor, black, white
@@ -10,26 +10,44 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.enums import TA_CENTER, TA_LEFT
 
 W, H = 720, 540
-import os as _os, glob as _glob
+import os as _os
 _FONT_DIRS = [_os.environ.get('EXAM_PREP_FONT_DIR', ''), '/usr/share/fonts', '/usr/local/share/fonts', _os.path.expanduser('~/.fonts'),
-              _os.path.expanduser('~/.local/share/fonts'), '/Library/Fonts', _os.path.expanduser('~/Library/Fonts'), 'C:/Windows/Fonts']
-def _font(name):
-    """Find a .ttf by file name in the usual font folders (Linux, macOS, Windows) or EXAM_PREP_FONT_DIR."""
-    for d in filter(None, _FONT_DIRS):
-        hits = _glob.glob(_os.path.join(d, '**', name), recursive=True)
-        if hits: return hits[0]
-    raise FileNotFoundError(f'Font {name} not found. Install Liberation, Carlito and DejaVu fonts '
+              _os.path.expanduser('~/.local/share/fonts'), '/Library/Fonts', '/System/Library/Fonts', _os.path.expanduser('~/Library/Fonts'),
+              _os.path.join(_os.environ.get('WINDIR', 'C:/Windows'), 'Fonts'), _os.path.join(_os.environ.get('LOCALAPPDATA', ''), 'Microsoft/Windows/Fonts')]
+_FONT_INDEX = None
+def _font(*names):
+    """Path of the first of these font files found in the usual font folders (Linux, macOS, Windows) or
+    EXAM_PREP_FONT_DIR. Each style lists the preferred font first, then metric-compatible system fonts."""
+    global _FONT_INDEX
+    if _FONT_INDEX is None:
+        _FONT_INDEX = {}
+        for d in filter(None, _FONT_DIRS):
+            for root, _, files in _os.walk(d):
+                for f in files: _FONT_INDEX.setdefault(f.lower(), _os.path.join(root, f))
+    for nm in names:
+        if nm.lower() in _FONT_INDEX: return _FONT_INDEX[nm.lower()]
+    raise FileNotFoundError(f'None of the fonts {names} was found. Install Liberation, Carlito and DejaVu fonts '
                             '(Debian/Ubuntu: apt install fonts-liberation fonts-crosextra-carlito fonts-dejavu-core) '
                             'or set EXAM_PREP_FONT_DIR to a folder that holds them.')
-for n, f in [('Sans', 'LiberationSans-Regular.ttf'), ('Sans-B', 'LiberationSans-Bold.ttf'),
-             ('Sans-I', 'LiberationSans-Italic.ttf'), ('Sans-BI', 'LiberationSans-BoldItalic.ttf'),
-             ('Serif', 'LiberationSerif-Regular.ttf'), ('Serif-B', 'LiberationSerif-Bold.ttf'),
-             ('Serif-I', 'LiberationSerif-Italic.ttf'), ('Serif-BI', 'LiberationSerif-BoldItalic.ttf'),
-             ('Cal', 'Carlito-Regular.ttf'), ('Cal-B', 'Carlito-Bold.ttf'),
-             ('Cal-I', 'Carlito-Italic.ttf'), ('Cal-BI', 'Carlito-BoldItalic.ttf'),
-             ('Mono', 'DejaVuSansMono.ttf'), ('Mono-B', 'DejaVuSansMono-Bold.ttf'),
-             ('DV', 'DejaVuSans.ttf'), ('DV-B', 'DejaVuSans-Bold.ttf')]:
-    pdfmetrics.registerFont(TTFont(n, _font(f)))
+# preferred (Linux / claude.ai) -> Windows -> macOS. Arial/Times New Roman share Liberation's metrics, Calibri Carlito's.
+_FONTS = [('Sans', 'LiberationSans-Regular.ttf', 'arial.ttf', 'Arial.ttf'),
+          ('Sans-B', 'LiberationSans-Bold.ttf', 'arialbd.ttf', 'Arial Bold.ttf'),
+          ('Sans-I', 'LiberationSans-Italic.ttf', 'ariali.ttf', 'Arial Italic.ttf'),
+          ('Sans-BI', 'LiberationSans-BoldItalic.ttf', 'arialbi.ttf', 'Arial Bold Italic.ttf'),
+          ('Serif', 'LiberationSerif-Regular.ttf', 'times.ttf', 'Times New Roman.ttf'),
+          ('Serif-B', 'LiberationSerif-Bold.ttf', 'timesbd.ttf', 'Times New Roman Bold.ttf'),
+          ('Serif-I', 'LiberationSerif-Italic.ttf', 'timesi.ttf', 'Times New Roman Italic.ttf'),
+          ('Serif-BI', 'LiberationSerif-BoldItalic.ttf', 'timesbi.ttf', 'Times New Roman Bold Italic.ttf'),
+          ('Cal', 'Carlito-Regular.ttf', 'calibri.ttf', 'Calibri.ttf', 'LiberationSans-Regular.ttf', 'Arial.ttf'),
+          ('Cal-B', 'Carlito-Bold.ttf', 'calibrib.ttf', 'Calibri Bold.ttf', 'LiberationSans-Bold.ttf', 'Arial Bold.ttf'),
+          ('Cal-I', 'Carlito-Italic.ttf', 'calibrii.ttf', 'Calibri Italic.ttf', 'LiberationSans-Italic.ttf', 'Arial Italic.ttf'),
+          ('Cal-BI', 'Carlito-BoldItalic.ttf', 'calibriz.ttf', 'Calibri Bold Italic.ttf', 'LiberationSans-BoldItalic.ttf', 'Arial Bold Italic.ttf'),
+          ('Mono', 'DejaVuSansMono.ttf', 'consola.ttf', 'Courier New.ttf', 'cour.ttf'),
+          ('Mono-B', 'DejaVuSansMono-Bold.ttf', 'consolab.ttf', 'Courier New Bold.ttf', 'courbd.ttf'),
+          ('DV', 'DejaVuSans.ttf', 'seguisym.ttf', 'Arial Unicode.ttf'),           # symbols: ⊕ ⇒ ∴ ⌈ ⌉ ▸ ✗
+          ('DV-B', 'DejaVuSans-Bold.ttf', 'seguisym.ttf', 'Arial Unicode.ttf')]
+for n, *files in _FONTS:
+    pdfmetrics.registerFont(TTFont(n, _font(*files)))
 for fam in ['Sans', 'Serif', 'Cal']:
     addMapping(fam, 0, 0, fam); addMapping(fam, 1, 0, fam + '-B'); addMapping(fam, 0, 1, fam + '-I'); addMapping(fam, 1, 1, fam + '-BI')
 addMapping('Mono', 0, 0, 'Mono'); addMapping('Mono', 1, 0, 'Mono-B'); addMapping('Mono', 0, 1, 'Mono'); addMapping('Mono', 1, 1, 'Mono-B')
@@ -230,7 +248,7 @@ class Table(El):
         return self.height(s, w)
 
 class Frames(El):
-    """Page-replacement trace computed from the reference string."""
+    """Page-replacement trace computed from the reference string (the method of slides 558-562)."""
     def __init__(self, refs, n, alg, size=11, title=None, locks=None):
         self.refs, self.n, self.alg, self.size, self.title = refs, n, alg, size, title
         from solve_lib import replace
@@ -249,7 +267,7 @@ class Frames(El):
         return t.draw(s, x, y, w)
 
 class DiskChart(El):
-    """Head-movement chart (start, then each request in order)."""
+    """Head-movement chart in the style of slides 607-615."""
     def __init__(self, start, seq, lo, hi, title=None, h=150):
         self.start, self.seq, self.lo, self.hi, self.title, self.h = start, seq, lo, hi, title, h
     def height(self, s, w): return self.h + (18 if self.title else 0) + 8
@@ -274,7 +292,7 @@ class DiskChart(El):
         return self.height(s, w)
 
 class Raid(El):
-    """RAID disk/strip grid. grid[r][c] label; failed column indexes; colour each strip by its diagonal."""
+    """Disk/strip grid like slide 642. grid[r][c] label; failed column indexes; colour each strip by its diagonal."""
     PAL = ['#A6A6A6', '#2F6FED', '#FFC000', '#E03C31', '#70AD47', '#9E5FC9', '#ED7D31', '#4BB4C4']
     def __init__(self, heads, grid, failed=(), diag=None, cell=26, title=None):
         self.heads, self.grid, self.failed, self.diag, self.cell, self.title = heads, grid, set(failed), diag, cell, title
@@ -304,7 +322,7 @@ class Raid(El):
         return self.height(s, w)
 
 class Addr(El):
-    """Multilevel paging translation diagram.
+    """Multilevel paging translation diagram (style of the paging slides 484-489).
     fields: [(label, bits)] outermost..offset ; mult: list of multipliers for each table index (e.g. 'x8');
     base: multiplier applied to base addresses (e.g. 'x2^13'); names: table names."""
     def __init__(self, fields, mults, base, names=None, frame_label='Frame', h=190, reg='PDBR'):
@@ -365,7 +383,7 @@ class Addr(El):
         return self.height(s, w)
 
 class SegDiag(El):
-    """Selector -> descriptor table -> base + offset."""
+    """Selector -> descriptor table -> base + offset (style of slide 513)."""
     def __init__(self, h=150, reg='GDTR / LDTR', sel='Selector: Index | TI | RPL', out='Linear address'):
         self.h, self.reg, self.sel, self.out = h, reg, sel, out
     def height(self, s, w): return self.h + 6
