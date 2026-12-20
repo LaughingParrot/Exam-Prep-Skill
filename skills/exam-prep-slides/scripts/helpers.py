@@ -1,5 +1,7 @@
 """Helpers for writing question units. Import with:  from helpers import *
 add(paper, q, marks, topic, qp, akp, Q_elements, A_elements, ai=False|'part'|True, hint=None)
+  marks = None when the source states no marks: then give size='small'|'mid'|'big' (judge it from the size and depth of
+          the solution). marks.py turns the size into marks, calibrated on the stated marks of the other questions.
   qp  = page of the question paper;  akp = list of answer-key pages ([] if the key has no answer)
   ai  = False: official key transcribed;  'part': key + AI-completed lines (mark them with <super>*</super>);  True: solved by AI
   After add(), U[-1]['A2'] = [...] adds a second solution slide group."""
@@ -14,9 +16,23 @@ def N(s): return Note(s)
 def AI(s, size=16): return Text(s + '<super>*</super>', size=size)
 X = '⊕'
 
+ANNOTS = []
+def annotate(page, target, text, idea=None, title=None, tpl=None, idea_only=False):
+    """Clarify a thin ORIGINAL slide (only where a missing step/reason would block an exam answer).
+      page     original slide number
+      target   (x0, top, x1, bottom) in points from the slide's top-left, or a string to find on the slide
+      text     the note (one to three short lines), drawn in the N(...) look with an outline + arrow at the target
+      idea     list of elements for the IDEA slide inserted after the slide when the note does not fit
+               (no free space, or it would cover something); defaults to a slide holding `text`
+      title    idea slide title (default: first words of text);  tpl: template for the idea slide
+      idea_only=True skips the note and inserts the idea slide directly."""
+    ANNOTS.append(dict(page=page, target=target, text=text, idea=idea, title=title, tpl=tpl, idea_only=idea_only))
+
 U = []
-def add(paper, q, marks, topic, qp, akp, Qe, Ae, ai=False, hint=None):
-    U.append(dict(paper=paper, q=q, marks=marks, topic=topic, qp=qp, akp=akp, Q=Qe, A=Ae, ai=ai, hint=hint))
+def add(paper, q, marks, topic, qp, akp, Qe, Ae, ai=False, hint=None, size=None):
+    if marks is None and size not in ('small', 'mid', 'big'):
+        raise ValueError(f"{paper} {q}: no marks stated; give size='small'|'mid'|'big'")
+    U.append(dict(paper=paper, q=q, marks=marks, size=size, topic=topic, qp=qp, akp=akp, Q=Qe, A=Ae, ai=ai, hint=hint))
 
 def moves_table(start, seq, size=11, title=None, cum=False):
     rows = [['From', 'To', 'Moved'] + (['Cumulative'] if cum else [])]; c = 0

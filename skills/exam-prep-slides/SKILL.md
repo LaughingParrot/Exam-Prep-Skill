@@ -1,32 +1,50 @@
 ---
 name: exam-prep-slides
-description: Turn lecture slides + past exam papers and answer keys into a study kit: topic weightage, a question index sheet, and slides with practice Qs and KEY/SKIM/SKIP tags.
+description: Turn a course's lecture slides plus past question papers and answer keys into an exam study kit - topic weightage, a per-bookmark question index sheet, and a copy of the slides with typed questions and solutions inserted after each topic and KEY/SKIM/SKIP/SOLVE/IDEA tags on every slide.
 ---
 
-# Exam prep from slides + past papers
+# Exam prep from slides + question papers
 
-Use when the person gives lecture slides (PDF with bookmarks) and past question papers with answer keys and wants
-to know what to study, in what order, and wants practice inside the slides. The output has three parts:
+Use when the person gives lecture slides (PDF with bookmarks) and past practice papers, question papers with answer keys (as much as available, might not be complete) and wants:
+   - to know what to study, in what order
+   - wants solved questions inside the slides.
+The output has three parts:
 1. **Weightage**: by bookmark and by topic heading, as plain shares and as recency-weighted shares.
-2. **Index sheet**: one tab per bookmark, a row per question with its paper/page, its answer-key page, the answer
-   type, the practice pages in the new PDF, and whether a video is needed.
-3. **Study copy of the slides**: original pages unchanged except a small corner tag, typed practice slides after each
-   topic, a legend after slide 1, the original bookmarks on the same slides, and red child bookmarks per practice set.
+2. **Index sheet**: one tab per bookmark, a row per question with its paper/page, its answer-key page, the answer type, the solve pages in the new PDF.
+3. **Study copy of the slides**: the original pages keep their content, with a small corner tag and, only where a slide is too thin to follow, short annotations (arrows or callouts). The copy adds:
+   - an idea slide after any slide whose missing logic is too big for an annotation or has no free space;
+   - a solution page right after any slide that poses a question the slides do not answer;
+   - typed solve slides after each relevant topic;
+   - a legend after slide 1.
+   The original bookmarks still open the same slides, and each solve set gets a red child bookmark. Question and solution pages are tagged SOLVE, and idea slides IDEA.
 
 Scripts are in `scripts/` (Python: reportlab, pypdf, pdfplumber, openpyxl, Pillow; tesseract for image-only slides).
 The content format is in `references/content_format.md`; read it before writing the config.
 
-## Rules the person set (keep them)
-- **Never alter an original slide.** The only overlay is the corner tag. Every original bookmark must still open
-  its original slide. Inserted pages keep the slide size; their page labels are `<slide>-P<k>`.
-- **Practice slides look like their neighbours.** Use the title font, size, colour, alignment and bullet style of
-  the anchor slide, plus its logo or footer bands if it has them. Body text uses the same font family.
-- **Type everything.** Never paste scans. Redraw tables, diagrams and frame traces with the element classes.
-- **Do not change official answers.** Transcribe them as written, even when they have small slips. Add a concise ▸ side
-  note (`N(...)`) for a missing step or a slip. A note must never replace or rewrite the key's answer.
+## Rules to abide (keep them)
+- **Never alter an original slide's own content.** Nothing is removed, moved or rewritten. The only things drawn on top are the corner tag and, where a slide needs them, the clarifying annotations below. Every original bookmark must still open its original slide. Inserted pages keep the slide size; their page labels are `<slide>-S<k>` (legend, question and solution pages) and `<slide>-I<k>` (idea slides), each counted separately.
+- **Tags are fixed.** Use only the five tags in `scripts/tags.py`, with these colours, everywhere (corner triangles, legend, docs): KEY green `#2E7D32`, SKIM amber `#F2A900`, SKIP grey `#9E9E9E` (original slides), SOLVE blue `#1565C0` (question and solution pages), IDEA purple `#9575CD` (idea slides). Never invent, rename or recolour a tag in a config.
+- **Clarify thin slides with annotations, only where needed.** When a slide's content is not enough to understand what is happening (a missing step, unstated logic, an unexplained jump in a diagram or trace):
+  - **Gap test first.** Annotate only if a student who reads this slide alone could not follow a step, a reason or a result that an exam question depends on. Free space is never a reason to annotate. If a slide is clear, or the gap does not affect any asked question, add nothing.
+  - Each note must fill that one gap: say what is missing (the step, the why, or what the marked part means). Do not repeat, summarise or rephrase what the slide already says, and do not add trivia or definitions the slide already gives.
+  - Write each one with `annotate(page, target, text, idea=[...])` in `config.py`. It draws a concise ▸ note in the `N(...)` look, with an outline round `target` and an arrow to it. `target` is a box `(x0, top, x1, bottom)` in points from the slide's top-left, or a string to find on the slide. `text` is one to three short lines.
+  - `scripts/annot.py` places the note, so do not position it by hand. It renders the slide, finds free space and picks the roomiest spot near the target with a clear straight arrow. Candidates are a side area or a band above or below, sized to the text.
+  - If a placement would cover anything (slide text, a figure, the corner tag, an earlier note), `annot.py` first retries: it moves the note to another free position and reshapes it, from a wide short box down to a narrow tall one, and re-routes the arrow. It accepts the first combination that covers nothing.
+  - Only if every position and shape fails, or the text runs past four lines, does `assemble.py` print "note not placed" and insert an idea slide right after that slide instead (label `<slide>-I<k>`, purple IDEA corner tag). Its content is `idea=[...]`: explain step by step, with a small worked example or diagram. Pass `idea_only=True` to skip the note.
+  - Use few annotations. A slide gets at most one or two, and a typical deck only a handful.
+  - Style notes like `Note` (pale orange box, ▸ marker, italic text) with an orange outline and arrow, and list this in the legend.
+- **Inserted slides look like their neighbours.** Solve and idea slides copy the whole style of the anchor slide (the original slide they follow), not only its title:
+  - **Every element type the anchor has** (title, headings, subheadings, body text, lists, bullets, tables, captions, footers): match the font family, size, weight, colour, alignment and spacing.
+  - **The page itself:** match the background (colour, gradient or image) and any logo or footer bands.
+  - **An element the anchor lacks:** if the inserted slide needs an element type the anchor does not have (for example a table), copy its style from the nearest slide that does.
+- **Type and redraw everything; never paste scans.** Work from the question paper and answer key, but rebuild their content on the slide:
+  - **Text** is typed. Retype handwritten or scanned text as typed characters. Never paste handwriting or an image of text.
+  - **Tables, diagrams, flowcharts and frame traces** are redrawn with the element classes, in the same style as the same kind of element on the nearest slides (line weight, colours, fonts, shapes).
+- **Do not change official answers.** Transcribe them as written, even when they have small slips. Add a concise ▸ side note (`N(...)`) for a missing step or a slip. A note must never replace or rewrite the key's answer.
 - **Mark AI work with a small * and a footnote, not in large text.** A question the key does not answer is solved by
   AI with the method the slides teach (`ai=True`). Lines added to a partial key use `AI()` / `<super>*</super>` (`ai='part'`).
-- **Put sources only in the small footer:** paper id and date, question number, marks, question-paper page, answer-key page.
+- **Put sources only in the small footer:** file name, question number, and the page of the question and of its answer. Add the title, date or marks only if the file states them. Take them from the file name or the file's own heading, whichever is meaningful, and never guess a missing part. This holds for any source: past papers, practice papers, tutorial sheets or loose practice questions.
+- **Questions with no stated marks get a size, not a made-up mark.** Set `size='small'|'mid'|'big'` from the size and depth of the solution, judged against the marked questions in the other sources (if none state marks, use your own judgement). `scripts/marks.py` turns each size into marks from the stated marks (small about 2-3, mid about 5, big about 10-15 in a typical paper), and the index sheet shows stated, estimated and combined marks side by side. Never overwrite stated marks.
 - **Order newest paper first** inside each topic, and weight newer papers more in the priority ranking
   (e.g. last year ×3, the year before ×2, older ×1).
 - **Match each paper to its key by file name**, not by the paper's own heading, which can be wrong.
@@ -46,23 +64,26 @@ The content format is in `references/content_format.md`; read it before writing 
    distances, the buddy system and the RAID-DP recovery chain. Hand-check Banker, paging, Hamming and IOPS questions
    in Python. A disagreement with the key becomes a side note; the key's text stays.
 5. **Define topics.** Each topic has a heading name, its bookmark, the slide range that teaches it and an anchor page
-   (the last slide of that range; practice pages go right after it). Topics not in the slides anchor at the end of
+   (the last slide of that range; solve pages go right after it). Topics not in the slides anchor at the end of
    their closest bookmark and get a video link.
 6. **Tag every original slide** in `RANGES`:
    - **K (KEY):** taught topic that past papers ask.
    - **S (SKIM):** background, or 1–2 mark theory.
    - **X (SKIP):** never asked, admin, title or recap slides, and repeated sections.
    Cover every page.
+   While tagging, apply the gap test to each K/S slide: flag it only if a missing step or reason would stop a student
+   answering an asked question. Most slides get nothing. For each flagged slide, decide: annotation (free space,
+   short fix) or idea slide (no space, or a longer explanation).
 7. **Write `config.py`** with PAPERS, ORDER, TOPICS, TPL, RANGES, VIDEOS (YouTube *search* URLs; do not invent video
    IDs; channels like Gate Smashers or Neso Academy are fine as search words), THIN, and one `add(...)` per question
    or sub-question group. Group 1-mark items of the same topic and paper together. Use tables and diagrams wherever
-   the key used them.
+   the key used them. Add the `annotate(...)` calls flagged in step 6.
 8. **Build:** run `python3 scripts/assemble.py config.py OUT` then `python3 scripts/build_index.py config.py OUT`.
 9. **Check by looking.**
-   - Render the practice pages at about 45 dpi into contact sheets and view all of them. Look for overlaps,
+   - Render the solve pages at about 45 dpi into contact sheets and view all of them. Look for overlaps,
      clipped text, missing glyphs (□) and wrong templates.
-   - Render a few tagged originals.
-   - Verify with pypdf that every original page's text is unchanged and every top-level bookmark lands on its
+   - Render every annotated original and check that no note covers slide content and each arrow points at the right spot.
+   - Verify with pypdf that every original page's text is unchanged (annotation text aside) and every top-level bookmark lands on its
      original page (compare page labels).
    - Check that the marks per paper add up to each paper's total.
 10. **Deliver.**
