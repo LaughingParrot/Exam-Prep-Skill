@@ -1,101 +1,150 @@
 ---
 name: exam-prep-slides
-description: Turn a course's lecture slides plus past question papers and answer keys into an exam study kit - topic weightage, a per-chapter question index sheet, and a copy of the slides with typed questions and solutions inserted after each topic and KEY/SKIM/SKIP/SOLVE/IDEA tags on every slide.
+description: Turn a course's lecture slides plus any documents that hold questions (past exams, practice sheets, tutorial sheets, assignments, book pages) and their answers into an exam study kit - topic weightage, a question index workbook, and a copy of the slides with every question typed and solved after the slides that teach it, and KEY/SKIM/SKIP/SOLVE/IDEA tags. Works for any subject.
 ---
 
-# Exam prep from slides + question papers
+# Exam prep from slides and question sources
 
-Use when the person gives lecture slides (a PDF, ideally with chapter bookmarks) and past practice papers, question papers with answer keys (as much as available, might not be complete) and wants:
-   - to know what to study, in what order
-   - wants solved questions inside the slides.
-The output has three parts:
-1. **Weightage**: by chapter and by topic heading, as plain shares and as recency-weighted shares.
-2. **Index sheet**: one tab per chapter, a row per question with its paper/page, its answer-key page, the answer type, the solve pages in the new PDF.
-3. **Study copy of the slides**: the original pages keep their content, with a small corner tag and, only where a slide is too thin to follow, short annotations (arrows or callouts). The copy adds:
-   - an idea slide after any slide whose missing logic is too big for an annotation or has no free space;
-   - a solution page right after any slide that poses a question the slides do not answer;
-   - typed solve slides after each relevant topic;
-   - a legend after slide 1.
+## What it makes
+Use this skill when someone gives lecture slides (a PDF) and documents with questions, and wants to know what to study and to practise inside the slides. Any subject works.
 
-   The chapters are the top-level bookmarks; every original bookmark still opens the same slide, and each solve set gets a red child bookmark. Question and solution pages are tagged SOLVE, and idea slides IDEA.
+1. **Study copy of the slides (PDF).** It has the following parts:
+   - **Original slides.** Each is unchanged. Only a corner tag is added and, where a slide skips a step, a short note.
+   - **Solve set.** After the slides that teach a topic, every question on that topic is typed with its solution.
+   - **IDEA slides.** One follows any slide whose missing step is too long for a note.
+   - **Legend.** It comes after slide 1.
+   - **Bookmarks.** Chapters are at the top level, and every original bookmark sits under its chapter.
+2. **Question index (xlsx).** It has these sheets:
+   - weightage per chapter and per topic;
+   - one sheet per chapter, listing each question;
+   - a ledger of every place a question was asked;
+   - the sources;
+   - the marks scale;
+   - a slide guide.
+3. **Final reply.** It gives the weightage, the topics to study first, and everything the person must check.
 
-Scripts are in `scripts/` (Python: reportlab, pypdf, pdfplumber, openpyxl, Pillow; tesseract for image-only slides). The content format is in `references/content_format.md`; read it before writing the config.
+## Terms
+| Term | Meaning |
+|---|---|
+| **slide** | A page of the lecture slides PDF. Its number is its page number. |
+| **source** | A document that holds questions: a past exam, a practice sheet, a tutorial sheet, an assignment, book pages, or anything else. |
+| **answer file** | The file that holds a source's answers. It is a separate key, or the source itself. |
+| **place** | One occurrence of a question: a source, the question's label as printed (`Q3`, `4(b)`), its page and its marks. |
+| **question** | One task with its given data. A question asked in several places is **one** question with several places. |
+| **topic** | A heading that groups questions. It has the slides that teach it and an **anchor** slide. Its solve set goes right after the anchor. |
+| **chapter** | A top-level group of slides: an agreed top-level bookmark, or an entry of `CHAPTERS`. |
+| **reading** | What the model writes down from a page that has no text layer. |
+| **typed version** | The text of a source or answer file. `scan.py docs` writes it from the text layer and the readings. |
 
-## Rules to abide (keep them)
-- **Never alter an original slide's own content.** Nothing is removed, moved or rewritten. The only things drawn on top are the corner tag and, where a slide needs them, the clarifying annotations below. Every original bookmark must still open its original slide. Inserted pages keep the slide size; their page labels are `<slide>-S<k>` (legend, question and solution pages) and `<slide>-I<k>` (idea slides), each counted separately.
-- **Tags are fixed.** Use only the five tags in `scripts/tags.py`, with these colours, everywhere (corner triangles, legend, docs): KEY green `#2E7D32`, SKIM amber `#F2A900`, SKIP grey `#9E9E9E` (original slides), SOLVE blue `#1565C0` (question and solution pages), IDEA purple `#9575CD` (idea slides). Never invent, rename or recolour a tag in a config.
-- **Clarify thin slides with annotations, only where needed.** When a slide's content is not enough to understand what is happening (a missing step, unstated logic, an unexplained jump in a diagram or trace):
-  - **Gap test first.** Annotate only if a student who reads this slide alone could not follow a step, a reason or a result that an exam question depends on. Free space is never a reason to annotate. If a slide is clear, or the gap does not affect any asked question, add nothing.
-  - Each note must fill that one gap: say what is missing (the step, the why, or what the marked part means). Do not repeat, summarise or rephrase what the slide already says, and do not add trivia or definitions the slide already gives.
-  - Write each one with `annotate(page, target, text, idea=[...])` in `config.py`. It draws a concise ▸ note in the `N(...)` look, with an outline round `target` and an arrow to it. `target` is a box `(x0, top, x1, bottom)` in points from the slide's top-left, or a string to find on the slide. `text` is one to three short lines.
-  - `scripts/annot.py` places the note, so do not position it by hand. It renders the slide, finds free space and picks the roomiest spot near the target with a clear straight arrow. Candidates are a side area or a band above or below, sized to the text.
-  - If a placement would cover anything (slide text, a figure, the corner tag, an earlier note), `annot.py` first retries: it moves the note to another free position and reshapes it, from a wide short box down to a narrow tall one, and re-routes the arrow. It accepts the first combination that covers nothing.
-  - Only if every position and shape fails, or the text runs past four lines, does `assemble.py` print "note not placed" and insert an idea slide right after that slide instead (label `<slide>-I<k>`, purple IDEA corner tag). Its content is `idea=[...]`: explain step by step, with a small worked example or diagram. Pass `idea_only=True` to skip the note.
-  - Use few annotations. A slide gets at most one or two, and a typical deck only a handful.
-  - Style notes like `Note` (pale orange box, ▸ marker, italic text) with an orange outline and arrow, and list this in the legend.
-- **Inserted slides look like their neighbours.** Solve and idea slides copy the whole style of the anchor slide (the original slide they follow), not only its title:
-  - **Every element type the anchor has** (title, headings, subheadings, body text, lists, bullets, tables, captions, footers): match the font family, size, weight, colour, alignment and spacing.
-  - **The page itself:** match the background (colour, gradient or image) and any logo or footer bands.
-  - **An element the anchor lacks:** if the inserted slide needs an element type the anchor does not have (for example a table), copy its style from the nearest slide that does.
-  - `assemble.py` builds this template from the slide map for every anchor (`scripts/templates.py`). Check it with `inspect_slides.py --style` and the rendered pages; use `TPL` / `register_template` only where the automatic look is wrong.
-- **Type and redraw everything; never paste scans.** Work from the question paper and answer key, but rebuild their content on the slide:
-  - **Text** is typed. Retype handwritten or scanned text as typed characters. Never paste handwriting or an image of text.
-  - **Tables, diagrams, flowcharts and frame traces** are redrawn with the element classes, in the same style as the same kind of element on the nearest slides (line weight, colours, fonts, shapes).
-- **Keep each question's structure exactly as in its source.** Only the look changes (typed and redrawn); the content and layout do not:
-  - the same wording, sub-part labels and order, numbering, options and given data;
-  - tables with the same rows, columns, headers and merged cells, and blank cells left blank on the question slide (the solution slide shows the same table filled in);
-  - diagrams and flowcharts with the same boxes, labels, arrows and arrangement.
-- **Do not change official answers.** Transcribe them as written, even when they have small slips. Add a concise ▸ side note (`N(...)`) for a missing step or a slip. A note must never replace or rewrite the key's answer.
-- **Mark AI work with a small * and a footnote, not in large text.** A question the key does not answer is solved by AI with the method the slides teach (`ai=True`). Lines added to a partial key use `AI()` / `<super>*</super>` (`ai='part'`).
-- **Put sources only in the small footer:** the question's file name, question number and page, and the answer's file name and page. The answer can be in a different file (a separate key, a solutions booklet) and on a different page, so always name both. Add the title, date or marks only if the file states them. Take them from the file name or the file's own heading, whichever is meaningful, and never guess a missing part. This holds for any source: past papers, practice papers, tutorial sheets or loose practice questions.
-- **Questions with no stated marks get a size, not a made-up mark.** Set `size='small'|'mid'|'big'` from the size and depth of the solution, judged against the marked questions in the other sources (if none state marks, use your own judgement). `scripts/marks.py` turns each size into marks from the stated marks (small about 2-3, mid about 5, big about 10-15 in a typical paper), and the index sheet shows stated, estimated and combined marks side by side. Never overwrite stated marks.
-- **Order and weight by recency.** Inside each topic, list past exam papers first, newest first, and weight newer ones more in the priority ranking (e.g. last year ×3, the year before ×2, older ×1). Then list the other material (practice sheets, tutorial sheets, loose questions) the same way, newest first, with the same kind of weights.
-  - A practice sheet made specially for this course (not copied from a book) counts as recent, so give it the weight of the newest paper.
-  - Material from a book or another course counts as old: give it the lowest weight (×1).
-  - If a sheet has no date, judge from its content and file name whether it is custom-made, and say what you assumed in the final reply.
-- **Match each paper to its key by file name when the names clearly pair up.** If the names do not say, check the paper's own heading, then other evidence (course code, date, part or section, question numbers and marks, the key's first page quoting the question). A heading can be wrong, so accept a match only when at least two things agree, and say in the final reply which matches you were unsure of.
+Scripts are in `scripts/`. The libraries are reportlab, pypdf, pdfplumber, openpyxl, Pillow and matplotlib. Nothing else is installed: no OCR program and no fonts. The model reads pages that are pictures.
+- `references/config.md`: how to write config.py.
+- `references/content.md`: how to write questions and answers for any subject (elements, equations, templates).
+- `references/readings.md`: the formats of the readings files, and the verification codes.
+- `references/architecture.md`: the scripts, for maintaining and extending the skill.
 
-## Workflow (use a task list; this is long work)
-1. **Read every slide once: the slide map.** Run `python3 scripts/inspect_slides.py SLIDES.pdf work --ocr-empty`. It writes `work/_slide_map.json` (each slide's text lines with positions, title, kind, style, tables, key terms; cached, and reused by every later step) and `work/titles.txt` (page: kind | title). Read `titles.txt` fully and the bookmark list; view contact sheets of slides whose titles are unclear. Use this one reading for all of:
-   - matching inserted slides to their neighbours (templates, step 3);
-   - understanding how the slides teach each method, so each solution follows the same steps, terms and notation;
-   - the chapter check (step 2);
-   - choosing annotation targets (the map holds each line's box) and where solve sets go (steps 5 and 6);
-   - linking every question to the slides that teach it, which decides the KEY / SKIM / SKIP tags (step 6).
-2. **Chapters (top-level bookmarks only, no hierarchy).** Show the person the top-level bookmarks and ask whether they are the right chapters.
-   - **Yes:** run `inspect_slides.py SLIDES.pdf work --check`; it only confirms each bookmark opens an existing page, in order. Fix just what it reports.
-   - **No:** ask whether a handout or course plan lists the chapters. If one is given, take the chapter titles and first slides from it.
-   - **No handout:** run `inspect_slides.py SLIDES.pdf work --chapters`. It keeps the existing bookmarks unless the slides clearly disagree, moves a bookmark only to a nearby slide that carries its title and starts a chapter, adds chapters only at strong signals (a "Module / Chapter / Unit n" title, a divider slide, a running header that changes), and keeps bookmarks finer than chapters as sub-bookmarks. Show the person only the rows that are not `keep`, once, with their reasons.
+## Rules
+**Originals**
+- **R1. Never alter an original slide's content.** Nothing on it is removed, moved or rewritten.
+  - The only things drawn on top are the corner tag and the notes of R10.
+  - Every original bookmark still opens its slide.
+  - `build.py` verifies this, and refuses to publish a copy that breaks it.
+- **R2. Tags are fixed.** KEY, SKIM, SKIP, SOLVE and IDEA, with their colours and meanings, are defined once in `scripts/plan.py`. Never add, rename or recolour a tag. Change a slide's tag only with `retag()`, and only when the computed tag is wrong.
 
-   Save the agreed list in `config.py` as `CHAPTERS = [(title, first_page), ...]` whenever it differs from the top-level bookmarks. The original bookmarks stay in the output, under their chapter.
-3. **Check the templates.** Inserted slides copy their anchor slide automatically. Run `inspect_slides.py SLIDES.pdf work --style <anchor pages>` and compare with thumbnails of those slides (title font, size, colour, bullets, background, bands and logos, table style). Override only what is wrong, with `TPL` / `register_template` (see the reference).
-4. **Read every paper and every key completely.**
-   - Typed PDFs: `pdftotext -layout`.
-   - Scanned or handwritten keys: render at about 75–130 dpi and view each page. Rotate pages that are sideways.
-   - OCR (tesseract) helps on typed scans.
-   - Note page boundaries: which question is on which page of the paper, and which key page answers it.
-5. **Recompute every numerical before trusting it.** Use `scripts/solve_lib.py` for page replacement, disk seek order and distances, the buddy system and the RAID-DP recovery chain. Hand-check Banker, paging, Hamming and IOPS questions in Python. A disagreement with the key becomes a side note; the key's text stays.
-6. **Topics, links and tags.**
-   - Each topic has a heading name, the slide range that teaches it (`slides=(first, last)`) and an anchor page (by default the last slide of that range; solve pages go right after it). Topics not in the slides anchor at the end of their closest chapter. The chapter comes from the anchor.
-   - For each question, run `inspect_slides.py SLIDES.pdf work --suggest "<question text>"` for a shortlist of slides that teach it, check them, and pass the ones it really needs as `taught=[...]` (pages outside the topic's range).
-   - Tags are then set automatically (`scripts/tagging.py`): KEY where a question worth more than 2 marks, or an annotation, needs the slide; SKIM for slides only small questions need, untaught content in an asked chapter, dividers and summaries; SKIP for admin and agenda slides and chapters no question touches. Use `RANGES` only to correct a tag (for example a repeated section the map cannot see).
-   - Apply the gap test to each slide a question depends on: flag it only if a missing step or reason would stop a student answering that question. Most slides get nothing. For each flagged slide, decide: annotation (free space, short fix) or idea slide (no space, or a longer explanation).
-7. **Write `config.py`** with PAPERS, ORDER, TOPICS, CHAPTERS (if changed), TPL (only overrides), and one `add(...)` per question or sub-question group. Group 1-mark items of the same topic and paper together. Use tables and diagrams wherever the question or key used them. Add the `annotate(...)` calls flagged in step 6.
-8. **Build:** run `python3 scripts/assemble.py config.py OUT` then `python3 scripts/build_index.py config.py OUT`. `assemble.py` prints how many slides got each tag; read the `Slide guide` sheet to check them.
-9. **Check by looking.**
-   - Render the solve pages at about 45 dpi into contact sheets and view all of them. Look for overlaps, clipped text, missing glyphs (□) and wrong templates.
-   - Render every annotated original and check that no note covers slide content and each arrow points at the right spot.
-   - Verify with pypdf that every original page's text is unchanged (annotation text aside) and every bookmark lands on its original page (compare page labels).
-   - Check that the marks per paper add up to each paper's total.
-10. **Deliver.**
+**Sources**
+- **R3. Identify every document from its content. The file name is only a hint.** File names are often right, but they can be meaningless (`scan_0042.pdf`) or wrong. Decide what each document is from its heading, course code, date, numbering and printed marks. `scan.py docs` prints these as IDENTIFY hints.
+  - **Kind:** exam, practice, tutorial, assignment, book or other.
+  - **Title and date:** only as printed. Never invent a missing title or date.
+  - **Made for this course or not:** a book or another course's material is not.
+  - **Answer file:** which file holds its answers.
+  - Accept a pairing of a source with an answer file only when at least two independent signals agree, for example the title, the date, the question numbers and marks, or an answer that quotes its question. Record every doubt in `unsure=`; the final reply lists them.
+- **R4. Write each question once, with every place it was asked.**
+  - Two places are the same question when they set the same task on the same data. A changed number, item or condition makes a different question, which goes on the same topic.
+  - The question slides show the wording of the newest place. The small footer lists every place, newest source first, and where the answer is.
+  - Every place counts toward the weightage.
+- **R5. Weight and order by recency.**
+  - Order: exams first, then everything else; within each group, newest year first.
+  - Weights, by default:
+    - Material made for this course: ×3 for its newest year, ×2 for the year before, ×1 for older years, and ×3 when undated (it counts as recent).
+    - Material not made for this course (a book, another course): ×1.
+  - Set `weight=` only for a reason the dates do not show, and say why in the final reply.
+
+**Content**
+- **R6. Type and redraw everything; never paste a scan.** Retype text, including handwriting. Redraw tables, diagrams, timelines, trees and step-by-step working with the elements, in the style of the same kind of element on nearby slides.
+- **R7. Keep each question's structure exactly as in its source.** That means the same wording, labels, sub-part order, options, given data and numbers. Tables keep the same rows, columns, headers, merged cells and blank cells; the solution shows the same table filled in. Diagrams keep the same boxes, labels and arrows.
+- **R8. Write every formula in LaTeX between `$...$`.** This covers questions, answers, notes, table cells, diagram labels, idea slides and annotations.
+  - No plain-text stand-ins (`x^2`, `a/b`, `sqrt`, `>=`).
+  - Money is `\$`.
+  - Words and quantities with units stay plain text (`4 kg`, `Rs 500`).
+  - The supported subset is in `references/content.md`.
+- **R9. Never change an official answer.** Transcribe it as written, slips included. A missing step or a slip gets a short ▸ note (`N(...)`) next to it; the note never rewrites the answer.
+  - A question that no answer file answers is solved by AI with the method the slides teach (`by='ai'`).
+  - Lines added to an incomplete answer are written with `AI(...)` (`by='key+ai'`).
+  - AI work is marked with a small * and a footnote, never in large text.
+- **R10. Annotate a slide only when a step that an asked question needs is missing (the gap test).** Annotate only if a student who reads this slide alone could not follow a step, reason or result that a question depends on. Free space is never a reason.
+  - A note fills that one gap in one to three lines. It does not repeat the slide.
+  - Write it with `annotate(...)`; `build.py` places it without covering anything.
+  - If no spot fits, an IDEA slide with `idea=[...]` follows the slide instead.
+  - A slide gets at most one or two notes, and a deck only a handful.
+- **R11. Inserted slides look like their neighbours.** Every inserted slide copies the look of its anchor slide: background, bands, logos, title, body, bullets and table style. Anything the anchor lacks is copied from the nearest slide that has it. This is automatic. Override it with `look()` only when the measured look is wrong.
+- **R12. Recompute every computed answer.** For each number, table of steps or derived value, write a Python check in `checks.py` beside config.py, computed from the question's own data, and compare it with the answer. Build the tables on the slides from the same code, so what is shown is what was checked. A disagreement with the key becomes a note; the key's text stays (R9).
+- **R13. Questions without stated marks get a size, never invented marks.**
+  - Judge `size='small'|'mid'|'big'` from the size and depth of the solution, against the marked questions of the other sources.
+  - `plan.py` turns each size into marks from the stated marks.
+  - Stated marks are never changed.
+
+## Workflow
+Keep a task list; this is long work. Every command ends with `STATUS: CLEAN` or with a list of what is left; repeat the step until it is clean. Paths in commands are examples.
+
+1. **Read the slides.** Run `python3 scripts/scan.py slides SLIDES.pdf work`.
+   - Slides with a text layer are read exactly from the PDF.
+   - Slides that are pictures appear as `[NO TEXT]` in `work/titles.txt`. View their contact sheets `work/sheets/slides_read_*.png` and write `work/slide_reads.json` (`references/readings.md`).
+   - View every review sheet `work/sheets/slides_review_*.png`. Fix each warning, or accept it with `"checked": true`.
+   - Read `work/titles.txt` fully.
+   - *Done when:* CLEAN.
+2. **Agree the chapters.** Show the person the top-level bookmarks and ask whether they are the chapters.
+   - **Yes:** run `... --check`.
+   - **No, and a handout or course plan lists the chapters:** take them from it.
+   - **No handout:** run `... --chapters` and show only the rows that are not `keep`, once, with their reasons.
+   - Save the agreed list as `CHAPTERS` if it differs from the bookmarks. There is no hierarchy.
+   - *Done when:* the person agreed.
+3. **Read every source and answer file.** Run `python3 scripts/scan.py docs work FILE.pdf ...` with all of them in one run.
+   - Type pages without a text layer into `work/typed/<id>_reads.json`. Use `--dpi 100` to `130` for handwriting, and rotate sideways pages first.
+   - View the review sheets. Fix each warning, or accept it: `"checked": true` for a page, or `"accept": {"code": "reason"}` for a whole-document finding such as an excerpt that starts at question 7.
+   - *Done when:* CLEAN.
+4. **Identify the documents (R3).** Read each typed version `work/typed/<id>.txt`. Decide its kind, title, date, whether it was made for the course, its answer file and any doubt. Then write the `source(...)` lines.
+5. **List the questions.**
+   - Go through every source and list every question.
+   - Merge repeats (R4).
+   - Give each question a topic. A topic needs a name, the slides that teach it (`slides=(first, last)`) and an anchor. A topic the slides do not teach gets `anchor=` = the last slide of its closest chapter.
+   - For each question, run `scan.py slides SLIDES.pdf work --suggest "<question text>"`, check the shortlist, and pass the slides outside the topic's range that the question really needs as `taught=[...]`.
+6. **Solve.**
+   - Transcribe each official answer (R9).
+   - Solve the unanswered questions with the slides' method.
+   - Run `checks.py` (R12).
+   - Apply the gap test (R10) to every slide that a question needs.
+7. **Check the looks.** Run `scan.py slides SLIDES.pdf work --style <anchor slides>` and compare the result with the slides themselves. For a slide the model read, the font is a guess and the title size is an estimate. Override only what is wrong, with `look()` (`references/content.md`).
+8. **Write config.py** (`references/config.md`), then run `python3 scripts/build.py config.py --check`. It validates everything at once, rehearses the drawing of every inserted page, and cites config.py lines. *Done when:* CLEAN.
+9. **Build.** Run `python3 scripts/build.py config.py OUT`.
+   - It draws, merges and verifies: page count, original text, labels, bookmarks, glyphs and shaping, stated totals, and whether typed versions are current.
+   - It publishes the PDF, the index and `build.json` only when nothing failed.
+   - *Done when:* CLEAN. A remaining warning is either fixed or reported in the final reply.
+10. **Look at the result.**
+    - Render the inserted pages at about 45 dpi into contact sheets and view all of them. Look for overlaps, clipped text, empty boxes (□), wrong looks, and equations that are cut off or left as plain text.
+    - Render every annotated slide, and check that no note covers content and that each arrow points at the right spot.
+11. **Deliver.**
     - Send the PDF with SendUserFile.
-    - Put the index into a **Sheets** artifact when that type is listed: create it from the type, upload the .xlsx as an asset, then `importFile` it (follow the type's guide). Otherwise send the .xlsx.
-    - When updating a Sheet you made earlier, add a temporary sheet, delete the old tabs, import, then delete the temporary sheet.
-11. **Final reply.** Give the weightage table by chapter, the top topics, and anything the person must check (keys that look wrong, unreadable marks, unsure paper-key matches, assumed dates). Skip the process recap.
+    - Put the index into a **Sheets** artifact when that type is listed: create it from the type, upload the .xlsx as an asset, then `importFile` it, following the type's guide.
+    - Otherwise send the .xlsx.
+    - When updating a Sheet you made earlier: add a temporary sheet, delete the old tabs, import, then delete the temporary sheet.
+12. **Final reply.** Do not recap the process. Give:
+    - the chapter weightage table and the top topics;
+    - every doubt: unsure identifications and pairings, assumed dates or weights, answers that look wrong, unreadable marks, and remaining warnings.
 
-## Pitfalls seen before
-- Liberation fonts lack ⊕ ⇒ ∴; `fonts.fix()` swaps them to DejaVu automatically. Add any new symbol to `SPECIAL` in `scripts/fonts.py`.
-- A diagram's declared height must contain everything it draws, or the next element overlaps it.
-- Keys often count only the faults after the frames fill, and some label sub-parts wrongly. Say so in a note.
-- If the RAID-DP equations in a key cannot recover both failed disks, complete the recovery with the standard diagonal pattern (diagonal k starts at column k of row 1 and moves one column right per row) and mark it *.
-- Keep the footer to one short line. It is cut to fit the width.
+## Pitfalls
+- A `Diagram`'s `h` must contain every node, or the next element overlaps it.
+- An answer key can count from a different starting point than the question asks, or mislabel sub-parts. Keep the key's text, and say so in a note.
+- An answer whose working stops early: complete it with `AI(...)` lines (`by='key+ai'`).
+- A paper that offers a choice ("answer any four") states a total smaller than the sum of its marks. Then `total=` and the marks-total warning disagree: give the reason in the final reply.
+- If the build warns `glyphs` (no font on the machine can draw a character), write the character in LaTeX or use another one.
+- If the build warns `shaping`, Arabic, Hebrew, Indic or Thai text is drawn as separate letters, left to right. Write those words in transliteration, or tell the person which slides show them.
+- A deck whose bullets are drawn with a symbol font extracts each bullet as an unreadable character. Unreadable characters at the start of a line count as bullets, not as garbled text.
