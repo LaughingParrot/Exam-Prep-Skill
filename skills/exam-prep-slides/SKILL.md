@@ -12,7 +12,7 @@ Use this skill when someone gives lecture slides (a PDF) and documents with ques
    - **Original slides.** Each is unchanged. Only a corner tag is added and, where a slide skips a step, a short note.
    - **Solve set.** After the slides that teach a topic, every question on that topic is typed with its solution.
    - **Exercise solutions.** A slide that sets an exercise is followed by its solution.
-   - **IDEA slides.** One follows any slide whose missing step is too long for a note, and one may open a solve set with the method its questions share.
+   - **IDEA slides.** One follows any slide whose missing step is too long for a note.
    - **Legend.** It comes after slide 1.
    - **Bookmarks.** Chapters are at the top level, and every original bookmark sits under its chapter.
 2. **Question index (xlsx).** It has these sheets:
@@ -91,7 +91,7 @@ Scripts are in `scripts/`. The libraries are reportlab, pypdf, pdfplumber, openp
   - Write it with `annotate(...)`; `build.py` places it without covering anything.
   - If no spot fits, an IDEA slide with `idea=[...]` follows the slide instead.
   - A slide gets at most one or two notes, and a deck only a handful.
-  - **The method test.** A topic's solve set may open with a method IDEA slide (`topic(..., method=[...])`) only when its questions share a procedure that the slides spread over several slides or never state, such as the case analysis of a proof technique. A summary of what the slides already say is not a method; most topics have none.
+  - A procedure that several questions share but the slides spread over many slides or never state passes the gap test too: explain it on an IDEA slide after the slide where it is needed. A summary of what the slides already say never does.
 - **R11. Inserted slides look like their neighbours.** Every inserted slide copies the look of its anchor slide: background, bands, logos, title, body, bullets and table style. Anything the anchor lacks is copied from the nearest slide that has it. This is automatic. Override it with `look()` only when the measured look is wrong.
 - **R12. Recompute every computed answer.** For each number, table of steps or derived value, write a Python check in `checks.py` beside config.py, computed from the question's own data, and compare it with the answer. Build the tables on the slides from the same code, so what is shown is what was checked. A disagreement with the key becomes a note; the key's text stays (R9).
 - **R13. Questions without stated marks get a size, never invented marks.**

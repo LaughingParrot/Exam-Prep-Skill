@@ -33,7 +33,7 @@ File names don't matter. A file called `scan_0042.pdf` is identified from what i
   - every question on that topic, typed out with its diagrams and tables, labelled as printed ("Tutorial 1, Q1(a–d)");
   - each question's solution, in the form the official keys use: a state diagram where the key draws one.
 - **Exercise solutions.** A slide that sets an exercise ("Practice problems") is followed by its solution.
-- **IDEA slides.** One follows a slide whose missing step is too long for a note; one may open a solve set with the method its questions share.
+- **IDEA slides.** One follows a slide whose missing step is too long for a note.
 - **A legend** after slide 1 that explains the tags.
 - **Bookmarks:**
   - chapters at the top level;
@@ -51,7 +51,7 @@ File names don't matter. A file called `scan_0042.pdf` is identified from what i
 | 🟨 **SKIM** | original slides | Little use: background, or needed only by small (1–2 mark) questions. |
 | ⬜ **SKIP** | original slides | No use for the exam: never asked, admin, a title-only slide, or a repeat of an earlier section. |
 | 🟦 **SOLVE** | inserted pages | An inserted question or solution page. |
-| 🟪 **IDEA** | inserted pages | An inserted idea slide: a step the slide before it leaves out, or the method a topic's questions share. |
+| 🟪 **IDEA** | inserted pages | An inserted idea slide that explains a step the slide before it leaves out. |
 
 **Every question carries a footer** with:
 - every place it was asked, newest source first: the source's short name, label, marks, and the file and page when the name is not the file's;

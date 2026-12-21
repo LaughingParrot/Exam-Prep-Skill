@@ -47,7 +47,7 @@ TAGS = {                            # tag -> (colour, meaning). Fixed: never res
     'SKIM': ('#F2A900', 'Little use – background, or needed only by small (1–2 mark) questions.'),
     'SKIP': ('#9E9E9E', 'No use for the exam – never asked, admin, a title-only slide, or a repeat of an earlier section.'),
     'SOLVE': ('#1565C0', 'Inserted question or solution page.'),
-    'IDEA': ('#9575CD', 'Inserted idea slide – a step the slide before it leaves out, or the method a topic\'s questions share.'),
+    'IDEA': ('#9575CD', 'Inserted idea slide – a step the slide before it leaves out.'),
 }
 SLIDE_TAGS = ('KEY', 'SKIM', 'SKIP')
 YEAR = re.compile(r'(?:19|20)\d\d')
@@ -129,7 +129,6 @@ class Topic:
     range: Optional[tuple]
     anchor: Optional[int]
     chapter: Optional[str]
-    method: list
     where: str
 
 
@@ -227,12 +226,9 @@ def source(id, file, kind, *, name=None, title=None, date=None, key=None, for_co
     _R.sources[id] = Source(id, file, kind, name.strip() if isinstance(name, str) and name.strip() else None, title, None if date is None else str(date), key, kind != 'book' if for_course is None else bool(for_course), weight, total, unsure, w)
 
 
-def topic(key, name, *, slides=None, anchor=None, chapter=None, method=None):
-    """Declare a topic: slides = (first, last) original slides that teach it; anchor = the slide its solve set follows;
-    method = elements of an IDEA slide that opens its solve set, only when it passes the method test (SKILL.md R10)."""
+def topic(key, name, *, slides=None, anchor=None, chapter=None):
+    """Declare a topic: slides = (first, last) original slides that teach it; anchor = the slide its solve set follows."""
     w = _where()
-    if method is not None and not _elements(method):
-        _bad(w, f'topic {key!r}: method must be a list of elements (T, B, Table, ...)')
     if key in _R.topics:
         _bad(w, f'topic {key!r} is declared twice')
     r = page_range(slides)
@@ -240,7 +236,7 @@ def topic(key, name, *, slides=None, anchor=None, chapter=None, method=None):
         _bad(w, f'topic {key!r}: slides must be (first, last) with first <= last, got {slides!r}')
     if r is None and anchor is None:
         _bad(w, f'topic {key!r}: give slides=(first, last), or anchor=<slide> for a topic the slides do not teach')
-    _R.topics[key] = Topic(key, name, r, anchor if anchor is not None else (r[1] if r else None), chapter, list(method or []), w)
+    _R.topics[key] = Topic(key, name, r, anchor if anchor is not None else (r[1] if r else None), chapter, w)
 
 
 def At(source, label, page, marks=None):

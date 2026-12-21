@@ -79,9 +79,11 @@ config.py ──plan.load──► Plan ──resolve(SlideMap)──► chapter
 - `build.undrawn_figures` warns when a page whose typed text holds a `[FIGURE: …]` is a place or key page of questions that draw nothing (`Diagram` or `Table`, also inside `Columns`).
 
 ## How a diagram is laid out (`render.Diagram`)
-- **Automatic layout** (no `at=`): breadth-first columns from the start nodes (or the first node), ordered within a column by the mean position of their neighbours; columns wrap into bands that run alternately left and right when the width holds fewer columns (`COLUMN` points each). Side margins keep room for self-loops; the height allows for loop labels.
+- **Text size:** `DIAGRAM_TEXT` times the deck's body size (at least 12) unless `size=` is given.
+- **Automatic layout** (no `at=`): breadth-first columns from the start nodes (or the first node), ordered within a column by the mean position of their neighbours; columns wrap into bands that run alternately left and right when the width holds fewer columns. `_column_xs` spaces each band's columns: a gap widens for the longest label crossing it and for the number of edges crossing it, the pitch stays under `COLUMN_MAX`, and the band is centred.
+- **Rows** are laid out in two passes: the first places nodes and decides each self-loop's side, the second makes each row as tall as the loops and loop labels above and below it need (at least `ROW` apart); a column shorter than the band sits between rows instead of snapping to them.
 - **Edges:** parallel edges of one style merge (`STYLE`). An edge without `bend=` bends apart from its reverse edge, else takes the first of a few bends that passes through no node and stays in the area; when none does, the one through the fewest nodes, then the least outside. A loop goes on the side farthest from the node's other edges and its start arrow.
-- **Labels** are drawn last. A loop's label is fixed; an edge's label takes the first point along its curve whose box overlaps no node and no label already placed.
+- **Labels** are drawn last, in the accent colour. A loop's label is fixed; an edge's label takes the first point along its curve whose box overlaps no node and no label already placed, starting nearer the end with fewer edges when one end is a hub (so a hub's labels do not crowd round it).
 
 ## Page flow (`render.flow`)
 - Elements fill a slide from the top; one that does not fit splits (`split`) or moves to the next slide, which is titled "(contd.)".

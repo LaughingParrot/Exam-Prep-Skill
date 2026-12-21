@@ -52,12 +52,11 @@ source('deck', SLIDES, 'slides', name='Slides', weight=1)                       
 
 ## Topics
 ```python
-topic(key, name, *, slides=None, anchor=None, chapter=None, method=None)
+topic(key, name, *, slides=None, anchor=None, chapter=None)
 ```
 - `slides=(first, last)`: the original slides that teach the topic.
 - `anchor`: the slide the solve set follows. It defaults to `last`. A topic the slides do not teach gives only `anchor=`, normally the last slide of its closest chapter.
 - `chapter`: overrides the chapter. It defaults to the chapter that holds the anchor.
-- `method=[...]`: elements of an IDEA slide that opens the solve set, titled "Method: <name>". Give it only when the method test holds (SKILL.md R10).
 - Solve sets appear in the order the topics are declared.
 ```python
 topic('npv', 'Net present value', slides=(40, 46))

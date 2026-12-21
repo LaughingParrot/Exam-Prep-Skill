@@ -840,17 +840,19 @@ class Diagram(El):
              bend curves the edge (points, + to the left of the direction a -> b). Without bend, an edge whose reverse edge also
              exists bends by itself, so the two stay apart, and an edge that would cross another node curves around it.
       h      height in logical points; it must contain every node and loop (a laid-out diagram takes the height it needs, at least h).
-      size   text size.  title  caption above."""
+      size   text size; None follows the deck's body size (DIAGRAM_TEXT of it, at least 12).  title  caption above.
+      Edge labels are drawn in the deck's accent colour, so they stand apart from the lines."""
 
     SHAPES = ('box', 'round', 'circle', 'diamond', 'ellipse', 'none')
     SLACK = 4           # points a box may pass the area's edge or touch another box
     LOOP = 22           # how far a self-loop reaches out of its node
     SIDES = {'top': (0, 1), 'bottom': (0, -1), 'left': (-1, 0), 'right': (1, 0)}
     COLUMN = 80         # least width of a column of a laid-out diagram
+    COLUMN_MAX = 150    # most width of a column: a short chain stays compact and centred instead of spreading over the slide
     ROW = 78            # height of a row of a laid-out diagram
     STYLE = ('dashed', 'color', 'bend', 'side', 'arrow')
 
-    def __init__(self, nodes, edges=(), h=None, size=11, title=None):
+    def __init__(self, nodes, edges=(), h=None, size=None, title=None):
         if not (isinstance(nodes, dict) and nodes and all(isinstance(nd, dict) for nd in nodes.values())):
             raise UserError('Diagram: nodes must be a non-empty {id: dict(at=(x, y), text=...)}')
         placed = [n for n, nd in nodes.items() if 'at' in nd]
@@ -867,7 +869,9 @@ class Diagram(El):
                 raise UserError(f'Diagram: node {n!r}: start must be one of {tuple(self.SIDES)}, got {nd["start"]!r}')
         if h is not None and not (isinstance(h, (int, float)) and h > 0):
             raise UserError(f'Diagram: h must be a height in points, got {h!r}')
-        self.nodes, self.size, self.title = nodes, size, title
+        if size is not None and not (isinstance(size, (int, float)) and size > 0):
+            raise UserError(f'Diagram: size must be a text size in points, got {size!r}')
+        self.nodes, self.size, self.size_given, self.title = nodes, size or 12, size, title
         self.auto = not placed
         self.h = h if h is not None else (0 if self.auto else 200)
         self.edges, merged, parts = [], {}, {}
@@ -927,26 +931,73 @@ class Diagram(El):
         return cols
 
     def _auto(self, w):
-        """{node: (x, y)} as fractions, the height and {node: default loop side} of the automatic layout for width w."""
+        """{node: (x, y)} as fractions, the height and {node: default loop side} of the automatic layout for width w.
+        Two passes: the columns and rows give each loop its side; then each row is as tall as the loops and labels above and
+        below its nodes need, so a loop's label takes room only on the side it is drawn."""
         cols = self._levels()
         side = self.LOOP + self.size + 6                              # room for a loop or an entry arrow at either end of a row
         per_band = max(1, min(len(cols), int((w - 2 * side) // self.COLUMN)))
         bands = [cols[i:i + per_band] for i in range(0, len(cols), per_band)]
-        lines = max([str(e.get('label') or '').count('\n') + 1 for e in self.edges if e['a'] == e['b']] or [0])
-        margin = self.LOOP + lines * (self.size + 1) + 8                # room for a loop and its label above or below a row
-        row = max(self.ROW, 2 * margin + 4)
-        heights = [max(len(c) for c in band) * row for band in bands]
-        h = max(self.h, sum(heights) + 2 * margin + 12 * (len(bands) - 1))
-        at, top = {}, margin
+        place = {}                                                    # node -> (x in points, band, slot within the column, slots)
         for b, band in enumerate(bands):
+            xs = self._column_xs(band, w, side, per_band)
+            slots = max(len(c) for c in band)
             for j, col in enumerate(band):
-                k = j if b % 2 == 0 else per_band - 1 - j            # the next band runs back, so the chain stays short
-                x = (side + (k + 0.5) * (w - 2 * side) / per_band) / w
-                y0 = top + (heights[b] - len(col) * row) / 2
+                x = xs[j] if b % 2 == 0 else w - xs[j]               # the next band runs back, so the chain stays short
                 for i, n in enumerate(col):
-                    at[n] = (x, (y0 + (i + 0.5) * row) / h)
-            top += heights[b] + 12
-        return at, h, self._loop_sides(at, w, h)
+                    place[n] = (x, b, i + (slots - len(col)) / 2, slots)
+        rough = {n: (x / w, (sum(max(len(c) for c in bands[q]) for q in range(b)) + i + 0.5) * self.ROW) for n, (x, b, i, _) in place.items()}
+        total = sum(max(len(c) for c in band) for band in bands) * self.ROW
+        sides = self._loop_sides({n: (x, y / total) for n, (x, y) in rough.items()}, w, total)
+        lead, radius = self.size + 1, max(12, self.size * 0.95)
+        def reach(n, sd):                                             # how far a node's loop and its label stand out on side sd
+            lines = [str(e.get('label') or '').count('\n') + 1 for e in self.edges
+                     if e['a'] == e['b'] == n and (e.get('side') or sides.get(n, 'top')) == sd]
+            return radius + (self.LOOP + max(lines) * lead + 4 if lines else 8)
+        above, below = {n: reach(n, 'top') for n in self.nodes}, {n: reach(n, 'bottom') for n in self.nodes}
+        at, y = {}, 0.0
+        for b, band in enumerate(bands):
+            slots = max(len(c) for c in band)
+            mine = [n for n in place if place[n][1] == b]
+            near = lambda r: [n for n in mine if abs(place[n][2] - r) < 1]      # nodes in row r, or centred next to it
+            centres = []
+            for r in range(slots):
+                up = max([above[n] for n in near(r)] or [radius + 8])
+                down = max([below[n] for n in near(r)] or [radius + 8])
+                if r == 0:                                            # room for edges that curve around the outer rows
+                    up = max(up, self.ROW / 2)
+                if r == slots - 1:
+                    down = max(down, self.ROW / 2)
+                gap = max(up + down + 6, self.ROW) - (up + down)     # rows at least ROW apart, for the edges between them
+                centres.append(y + up + gap / 2)
+                y = centres[-1] + down + gap / 2
+            for n in mine:                                            # a short column sits between rows, centred
+                t = place[n][2]
+                lo = min(int(t), slots - 1)
+                cy = centres[lo] + (t - lo) * (centres[min(lo + 1, slots - 1)] - centres[lo])
+                at[n] = place[n][0], cy
+            y += 12
+        h = max(self.h, y - 12 + 6)
+        return {n: (x / w, cy / h) for n, (x, cy) in at.items()}, h, sides
+
+    def _column_xs(self, band, w, side, per_band):
+        """The x of each column of a band, in points, centred. Columns sit an even pitch apart (at most COLUMN_MAX); a gap widens
+        for the longest label on the edges crossing it and for a fan of many edges, as far as the width allows."""
+        pitch = min((w - 2 * side) / per_band, self.COLUMN_MAX)
+        index = {n: j for j, col in enumerate(band) for n in col}
+        need = [pitch] * (len(band) - 1)
+        for j in range(len(band) - 1):
+            crossing = [e for e in self.edges if {index.get(e['a']), index.get(e['b'])} == {j, j + 1}]
+            longest = max([len(t) for e in crossing for t in str(e.get('label') or '').split('\n')] or [0])
+            need[j] = max(pitch, longest * self.size * 0.55 + 2 * self.size + 34, 40 + 30 * len(crossing))
+        total, room = sum(need), w - 2 * side - pitch                  # half a pitch of air at either end
+        if total > room and total:
+            need = [g * room / total for g in need]
+        xs = [0.0]
+        for g in need:
+            xs.append(xs[-1] + g)
+        shift = (w - xs[-1]) / 2
+        return [x + shift for x in xs]
 
     def _loop_sides(self, at, w, h):
         """{node: side} for the self-loops of a laid-out diagram: the side farthest, by angle, from the node's other edges
@@ -972,7 +1023,14 @@ class Diagram(El):
     def _side(self, e, sides):
         return e.get('side') or sides.get(e['a'], 'top')
 
+    def _text_size(self, s):
+        """Follow the deck's body size unless size= was given (the layout depends on it, so a change clears the cache)."""
+        size = self.size_given or max(12, round(s.size * DIAGRAM_TEXT))
+        if size != self.size:
+            self.size, self._cache = size, {}
+
     def height(self, s, w):
+        self._text_size(s)
         return self._geometry(w)[1] + 6 + (self.size + 14 if self.title else 0)
 
     def _box(self, s, n, x, y, w, at, h):
@@ -1096,9 +1154,10 @@ class Diagram(El):
         for i, t in enumerate(lines):
             ts.draw(c, at[0], top - i * lead - 1, t, s.font_for(), size, hexstr(ink), 'c')
 
-    def _free_spot(self, s, lab, curve, lines, taken):
+    def _free_spot(self, s, lab, curve, lines, taken, lean=0.0):
         """Where an edge label goes: its usual point, else the first point further along the curve whose box overlaps no label or
-        node already there (labels of edges that fan out of one node would otherwise sit on each other)."""
+        node already there (labels of edges that fan out of one node would otherwise sit on each other). lean > 0 moves the
+        label towards the end of the edge, lean < 0 towards its start: away from a node many edges meet at."""
         p0, c1, c2, p3 = curve
         def at(t):
             u = 1 - t
@@ -1106,13 +1165,15 @@ class Diagram(El):
         def clear(pt):
             x0, y0, x1, y1, _ = self._label_box(s, pt, lines)
             return not any(x0 < b[2] and b[0] < x1 and y0 < b[3] and b[1] < y1 for b in taken)
-        for pt in [lab] + [at(t) for t in (0.35, 0.65, 0.25, 0.75)]:
+        first = [at(0.5 + lean)] if lean else [lab]
+        for pt in first + [at(t) for t in (0.35, 0.65, 0.25, 0.75)]:
             if clear(pt):
                 return pt
         return lab
 
     def draw(self, s, x, y, w):
         c = s.c
+        self._text_size(s)
         if self.title:
             accent = readable(hexstr(s.t['accent']), s.ground)
             c.setFillColor(col(accent))
@@ -1123,6 +1184,7 @@ class Diagram(El):
         self._fits(boxes, x, y, w, h, sides)
         pairs = {(e['a'], e['b']) for e in self.edges}
         labels, taken = [], [(cx - hw, cy - hh, cx + hw, cy + hh) for cx, cy, hw, hh, _ in boxes.values()]
+        degree = {n: sum(1 for e in self.edges if e['a'] != e['b'] and n in (e['a'], e['b'])) for n in self.nodes}
         for e in sorted(self.edges, key=lambda e: e['a'] != e['b']):   # loops first: their labels have fixed places
             ink = e.get('color') or s.body
             c.setStrokeColor(col(ink))
@@ -1145,7 +1207,9 @@ class Diagram(El):
             else:
                 p0, c1, c2, p3, lab = self._route(e, boxes, pairs, (x, y - h, x + w, y))
                 if e.get('label'):
-                    lab = self._free_spot(s, lab, (p0, c1, c2, p3), str(e['label']).split('\n'), taken)
+                    busy = degree[e['a']] - degree[e['b']]
+                    lean = 0.17 if busy >= 3 else -0.17 if busy <= -3 else 0.0
+                    lab = self._free_spot(s, lab, (p0, c1, c2, p3), str(e['label']).split('\n'), taken, lean)
             path = c.beginPath()
             path.moveTo(*p0)
             path.curveTo(*c1, *c2, *p3)
@@ -1155,7 +1219,7 @@ class Diagram(El):
                 _arrowhead(c, p3, math.atan2(p3[1] - c2[1], p3[0] - c2[0]))
             if e.get('label'):
                 grow = self._side(e, sides) if e['a'] == e['b'] else 'centre'
-                labels.append((lab, str(e['label']).split('\n'), ink, grow))
+                labels.append((lab, str(e['label']).split('\n'), e.get('color') or hexstr(s.t['accent']), grow))
                 taken.append(self._label_box(s, lab, labels[-1][1], grow)[:4])
         for lab, lines, ink, grow in labels:                            # labels last, so no later edge is drawn over one
             self._label(s, lab, lines, ink, grow)
@@ -1214,6 +1278,7 @@ def _arrowhead(c, tip, ang):
 
 # ---------------------------------------------------------------------------------------------------- 4. page flow
 
+DIAGRAM_TEXT = 0.72   # a diagram's text size as a share of the deck's body size
 SHRINK = 0.75         # an element that cannot split and misses the room left by at most this share is scaled into it
 LEAD_IN = 80          # points: short paragraphs between a heading and a figure belong with both
 

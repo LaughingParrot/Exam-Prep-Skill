@@ -40,7 +40,7 @@ question('incline', [At('quiz25', 'Q2', 1, marks=6)],
                 'normal': dict(at=(0.28, 0.05), text=r'$N = mg \cos\theta$', shape='none'),
                 'friction': dict(at=(0.86, 0.12), text=r'$f = \mu N$ (up the slope)', shape='none'),
                 'weight': dict(at=(0.5, 0.95), text=r'$mg$', shape='none')},
-               [('block', 'down'), ('block', 'normal'), ('block', 'friction'), ('block', 'weight', '')], h=190),
+               [('block', 'down'), ('block', 'normal'), ('block', 'friction'), ('block', 'weight', '')], h=240),
        AI(rf'$ma = mg\sin\theta - \mu mg\cos\theta \Rightarrow a = g(\sin\theta - \mu\cos\theta) = {A_INCLINE:.2f}\ \mathrm{{m/s^{{2}}}}$: the mass cancels.')],
     answer=Key('quiz25', 1), by='key+ai', taught=[3])
 

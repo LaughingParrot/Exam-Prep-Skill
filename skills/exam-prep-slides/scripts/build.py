@@ -207,7 +207,7 @@ class Drawing:
         return n
 
     def solve_sets(self, c):
-        """Draws, after the legend (page 0 of this canvas): each topic's method slide and solve set, and the solution of every question
+        """Draws, after the legend (page 0 of this canvas): each topic's solve set, and the solution of every question
         asked on a slide. Returns {slide: [Insert]} in the order they follow the slide, and {question id: (first page, last page)}."""
         plan, idx, groups, spans = self.plan, 1, {}, {}
         for q in plan.questions:                          # solutions of the exercises the slides set, right after their slide
@@ -223,16 +223,11 @@ class Drawing:
             if not tq:
                 continue
             tpl = self.template(t.anchor)
-            if t.method:
-                start = idx
-                with _declared_at(t.where):
-                    idx += flow(c, tpl, f'Method: {t.name}', t.method, [f"Inserted idea slide – the method this topic's questions share. Topic slides: {range_text(t.range) or t.anchor}."])
-                groups.setdefault(t.anchor, []).append(Insert(start, idx - start, 'IDEA', f'Solve: {t.name}', t.chapter))
             start = idx
             idx += flow(c, tpl, f'Solve Set: {t.name}', self._summary(tq),
                         [f'Inserted solve set – exam papers first, newest first. Topic slides: {range_text(t.range) or t.anchor}.'],
                         '* AI = completed or solved by AI (not in any official answer).' if any(q.by != 'key' for q in tq) else None)
-            groups.setdefault(t.anchor, []).append(Insert(start, 0, 'SOLVE', None if t.method else f'Solve: {t.name}', t.chapter, key))
+            groups.setdefault(t.anchor, []).append(Insert(start, 0, 'SOLVE', f'Solve: {t.name}', t.chapter, key))
             for q in tq:
                 first = idx
                 idx += self._question(c, tpl, q, f'Solve: {t.name}', f'Solution: {t.name}')
@@ -545,8 +540,7 @@ def build(plan, smap, out_dir):
             w.write(fh)
         n_drawn, n_idea = len(PdfReader(paths['solve']).pages) - 1, sum(n for _, n in idea.values())
         rep = verify(plan, smap, src, paths['out'], out_page, smap.n + 1 + n_drawn + n_idea, d.log)
-        n_method = sum(g.count for inserts in groups.values() for g in inserts if g.tag == 'IDEA')
-        n_solve, n_idea = n_drawn - n_method, n_idea + n_method
+        n_solve = n_drawn
         rep.show()
         if rep.of('error'):
             raise UserError('the study copy failed verification (errors above); nothing was published and OUT_DIR is unchanged')
