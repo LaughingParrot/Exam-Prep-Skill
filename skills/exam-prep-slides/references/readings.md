@@ -50,6 +50,7 @@ To describe the picture on a slide that has text, add `diagram` or `note` to its
 | `unread` | error | No text layer and no reading. | Read or type the page. |
 | `review` | warn | The model read the page. | View its review sheet; set `"checked": true` when it matches. |
 | `garbled` | warn | The text layer has unreadable characters. | Read the page from its picture, with `"force": true`. |
+| `spacing` | warn | The words of the text layer run together (several runs of 25 or more letters without a space; scripts written without spaces, such as Chinese, Japanese and Thai, are not counted). | Type the page from its picture, with `"force": true`. |
 | `unreadable` | warn | `?` or `[?]` in a reading. | Look again at a higher `--dpi`. |
 | `no-title` | warn | A content slide reading has no title line. | Add it, or check the slide. |
 | `overlap` | warn | Two line boxes overlap. | Fix the misplaced box. |
@@ -59,7 +60,7 @@ To describe the picture on a slide that has text, add `diagram` or `note` to its
 | `differs` | warn | A forced reading matches the text layer under 85 %. | Decide which is right. |
 | `sparse` | warn | Far less typed text than the page's ink suggests. | Type the missing part (a column, table or caption). |
 | `q-start`, `q-gap`, `q-repeat` | warn | Question numbers do not run 1, 2, 3 … | Find the missing page or the double-typed page, or `accept` with a reason (an excerpt, a choice of sections). |
-| `marks-total` | warn | The printed marks do not add up to the stated total. | Find the missed mark, or `accept` with a reason (a choice of questions). |
+| `marks-total` | warn | The printed marks (`[6]`, `(6 marks)`, `[3M+3M = 6M]`) do not add up to the total stated in a page header (`MM: 57`, `M.M. 40`, `Max. Marks`, `Maximum Marks`, `Full Marks`, `Total Marks`; a bare `[50]` is not a total). A file with two papers states their sum. | Find the missed mark, or `accept` with a reason (marks given by a rule such as "Q1 to Q20 are 1M each", an answer key that repeats marks, a choice of questions). |
 | `figure` | warn | A page with a text layer holds a picture or drawing that its typed text does not describe. | Add `"figures": [...]`, or `"checked": true` when it is decoration. |
 
 `build.py` adds its own checks: `page-count`, `label`, `changed`, `bookmark` (errors that stop publishing) and `glyphs`, `shaping`, `marks-total`, `unread-slides`, `not-typed`, `typed-stale`, `typed-incomplete`, `figure` (warnings). Its `figure` warning names a page whose typed text holds a `[FIGURE: …]` while no question asked or answered on it draws a `Diagram` or `Table`: redraw the figure in the question (R6). They are listed in `OUT/build.json`.

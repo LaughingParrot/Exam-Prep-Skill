@@ -39,12 +39,12 @@ import plan as planning
 import render
 import typeset as ts
 from base import Report, Staging, UserError, chapter_of, cli, file_hash, load_json, pages_text, range_text, save_json, status
-from notes import draw as draw_note, place as place_note
-from plan import TAGS
-from render import Columns, Diagram, Note, Table, Text, flow
+from notes import draw as draw_note, place as place_note, text_size as note_size
+from plan import TAGS, stated
+from render import CORNER_TAG, Diagram, Note, Table, Text, flow, walk
 from scan import SlideMap, doc_id
 
-TAG_SIZE, TAG_FONT = 46, 7.5         # corner triangle side and label size, points
+TAG_FONT = 7.5                       # label size of a corner tag, points
 MAX_PLACES = 3                       # places listed in a label or footer; more are counted and left to the index
 FOOTER_CHARS = 150                   # a question's footer takes one line up to this length, two lines beyond it
 
@@ -82,7 +82,7 @@ def label(plan, q):
     return first + (f' (also {"; ".join(more)})' if more else '')
 
 
-def labelled(elements, text):
+def with_label(elements, text):
     """The question's elements with its label in bold in front: inside the first paragraph when it is plain text, else on a line of its own."""
     head = elements[0] if elements else None
     if isinstance(head, Text) and not head.bullet and not head.ai and not head.bold:
@@ -118,22 +118,43 @@ def footnote(q):
 
 @dataclass
 class Insert:
-    """A run of inserted pages after one slide: pages start .. start+count-1 of the solve canvas, their corner tag, the bookmark that
-    opens them (None: none of their own), the chapter it sits under, and the topic whose solve set they hold."""
+    """A run of SOLVE pages after one slide: pages start .. start+count-1 of the solve canvas, the bookmark that opens them (None:
+    none of their own), the chapter it sits under, and the topic whose solve set they hold."""
     start: int
     count: int
-    tag: str
     bookmark: Optional[str]
     chapter: Optional[str]
     topic: Optional[str] = None
 
 
+@dataclass
+class Drawn:
+    """What Drawing.draw made: the runs of solve pages after each slide, each question's solve pages, the note overlay page and the
+    idea slides of each annotated slide, and the corner-tag page of each (tag, page size)."""
+    groups: dict          # {slide: [Insert]}, in the order they follow the slide
+    spans: dict           # {question id: (first, last) page of the solve canvas}
+    overlay: dict         # {slide: page of the notes canvas}
+    idea: dict            # {slide: (first page of the ideas canvas, count)}
+    tags_at: dict         # {(tag, w, h): page of the tags canvas}
+
+
 class Drawing:
     """Every inserted page and overlay, drawn into the run's private temporary folder."""
+    CANVASES = ('solve', 'notes', 'ideas', 'tags')
 
     def __init__(self, plan, smap, src, tmp):
         self.plan, self.smap, self.src, self.tmp = plan, smap, src, tmp
+        self.paths = {k: os.path.join(tmp, f'{k}.pdf') for k in self.CANVASES}
         self.log = []                                    # (level, page, code, message) for the verification report
+
+    def draw(self):
+        """Draw everything into self.paths: the legend and solve sets (solve), notes (notes), idea slides (ideas), corner tags (tags)."""
+        c = canvas.Canvas(self.paths['solve'])
+        self.legend(c)
+        groups, spans = self.solve_sets(c)
+        c.save()
+        overlay, idea = self.annotations()
+        return Drawn(groups, spans, overlay, idea, self.corner_tags())
 
     def size(self, page):
         box = self.src.pages[page - 1].mediabox
@@ -182,10 +203,10 @@ class Drawing:
                 parts.append(f'<b>{others}</b> other source' + ('s' if others > 1 else ''))
         else:
             parts.append(f'Asked in <b>{len(used)}/{len(plan.sources)}</b> sources')
-        stated = sum(p.marks for p in places if p.marks is not None)
-        all_stated = sum(p.marks for q in plan.questions for p in q.places if p.marks is not None)
-        if stated:
-            parts.append(f'<b>{stated:g}</b> mark{"" if stated == 1 else "s"} ({100 * stated / all_stated:.1f}% of all stated marks)')
+        marks = stated(places)
+        if marks:
+            share = 100 * marks / stated(p for q in plan.questions for p in q.places)
+            parts.append(f'<b>{marks:g}</b> mark{"" if marks == 1 else "s"} ({share:.1f}% of all stated marks)')
         parts.append(f'latest: <b>{plan.sources[used[0]].name}</b>')
         rows, spans = [['Asked in', 'Times', 'Marks', 'Answer']], {}
         for q in tq:
@@ -202,7 +223,7 @@ class Drawing:
         plan, lines, n = self.plan, footer(self.plan, q), 0
         with _declared_at(q.where):
             if q.q:
-                n += flow(c, tpl, title, labelled(q.q, label(plan, q)) + ([Note('Hint: ' + q.hint)] if q.hint else []), lines)
+                n += flow(c, tpl, title, with_label(q.q, label(plan, q)) + ([Note('Hint: ' + q.hint)] if q.hint else []), lines)
             n += flow(c, tpl, solution_title + ('*' if q.by == 'ai' else ''), q.a, lines, footnote(q))
         return n
 
@@ -217,7 +238,7 @@ class Drawing:
             start = idx
             idx += self._question(c, self.template(page), q, f'Exercise on slide {page}', f'Solution to the exercise on slide {page}')
             spans[q.id] = (start, idx - 1)
-            groups.setdefault(page, []).append(Insert(start, idx - start, 'SOLVE', f'Solution: slide {page}', plan.topics[q.topic].chapter))
+            groups.setdefault(page, []).append(Insert(start, idx - start, f'Solution: slide {page}', plan.topics[q.topic].chapter))
         for key, t in plan.topics.items():
             tq = plan.solve_set(key)
             if not tq:
@@ -227,7 +248,7 @@ class Drawing:
             idx += flow(c, tpl, f'Solve Set: {t.name}', self._summary(tq),
                         [f'Inserted solve set – exam papers first, newest first. Topic slides: {range_text(t.range) or t.anchor}.'],
                         '* AI = completed or solved by AI (not in any official answer).' if any(q.by != 'key' for q in tq) else None)
-            groups.setdefault(t.anchor, []).append(Insert(start, 0, 'SOLVE', f'Solve: {t.name}', t.chapter, key))
+            groups.setdefault(t.anchor, []).append(Insert(start, 0, f'Solve: {t.name}', t.chapter, key))
             for q in tq:
                 first = idx
                 idx += self._question(c, tpl, q, f'Solve: {t.name}', f'Solution: {t.name}')
@@ -235,22 +256,23 @@ class Drawing:
             groups[t.anchor][-1].count = idx - start
         return groups, spans
 
-    def annotations(self, ov_path, idea_path):
-        """Notes on original slides (one overlay page per annotated slide) and IDEA slides for notes that do not fit.
-        Returns {slide: overlay page}, {slide: (first idea page, count)}."""
+    def annotations(self):
+        """Notes on original slides (one overlay page per annotated slide, canvas notes) and IDEA slides for notes that do not fit
+        (canvas ideas). Returns {slide: overlay page}, {slide: (first idea page, count)}."""
         by_page = {}
         for a in self.plan.notes:
             by_page.setdefault(a.page, []).append(a)
         if not by_page:
             return {}, {}
-        ov, ideas = canvas.Canvas(ov_path), canvas.Canvas(idea_path)
+        ov, ideas = canvas.Canvas(self.paths['notes']), canvas.Canvas(self.paths['ideas'])
         overlay, idea, n_ov, n_idea = {}, {}, 0, 0
         with pdfplumber.open(self.plan.slides) as doc:
             for page in sorted(by_page):
                 ov.setPageSize(self.size(page))
                 taken, drew, start = [], False, n_idea
+                size = note_size(render.TEMPLATES[render.from_map(self.smap, page, self.tmp)]['size'])     # follows the slide's own body text
                 for a in by_page[page]:
-                    pl, why = (None, 'an idea slide was asked for') if a.idea_only else place_note(doc, page, a.box, a.text, taken)
+                    pl, why = (None, 'an idea slide was asked for') if a.idea_only else place_note(doc, page, a.box, a.text, taken, size)
                     if pl:
                         draw_note(ov, pl)
                         taken += pl['obstacles']
@@ -259,7 +281,7 @@ class Drawing:
                         continue
                     self.log.append(('info', page, 'idea', f'note not placed ({why}): IDEA slide inserted ({a.where})'))
                     with _declared_at(a.where):
-                        n_idea += flow(ideas, self.template(page, a.look), f"Idea: {a.title or ' '.join(a.text.split()[:6])}", a.idea or [Text(a.text, size=18)],
+                        n_idea += flow(ideas, self.template(page, a.look), f'Idea: {a.title or self.slide_title(page)}', a.idea or [Text(a.text, size=18)],
                                        [f'Inserted idea slide – explains slide {page}'])
                 if drew:
                     ov.showPage()
@@ -272,14 +294,19 @@ class Drawing:
             ideas.save()
         return overlay, idea
 
-    def corner_tags(self, path):
-        """One overlay page per (tag, page size). Returns {(tag, w, h): page index}."""
+    def slide_title(self, page):
+        """The slide's own title as literal text (its $, < and & are not markup), or 'slide N' when it has none."""
+        title = ' '.join(self.smap.title(page).split())
+        return ts.literal(title) if title else f'slide {page}'
+
+    def corner_tags(self):
+        """One overlay page per (tag, page size), canvas tags. Returns {(tag, w, h): page index}."""
         sizes = sorted({tuple(round(v, 1) for v in self.size(p)) for p in range(1, len(self.src.pages) + 1)})
-        c, at = canvas.Canvas(path), {}
+        c, at = canvas.Canvas(self.paths['tags']), {}
         for w, h in sizes:
             for tag, (colour, _) in TAGS.items():
                 c.setPageSize((w, h))
-                _triangle(c, w - TAG_SIZE, h, TAG_SIZE, colour, tag, TAG_SIZE - 15, 15)
+                _triangle(c, w - CORNER_TAG, h, CORNER_TAG, colour, tag, CORNER_TAG - 15, 15)
                 c.showPage()
                 at[(tag, w, h)] = len(at)
         c.save()
@@ -306,12 +333,14 @@ def _triangle(c, x, y, side, colour, label, lx, ly):
 
 # ---------------------------------------------------------------------------------------------------- 3. MERGE
 
-def merge(plan, d, solve_path, overlay, ov_path, idea, idea_path, tags_at, tags_path, groups):
-    """The study copy as a PdfWriter. Returns (writer, {slide: output index}, {solve page: output index}, [label of each output page])."""
-    solve = PdfReader(solve_path)
-    ov_pages = PdfReader(ov_path).pages if overlay else []
-    idea_pages = PdfReader(idea_path).pages if idea else []
-    tag_pages = PdfReader(tags_path).pages
+def merge(plan, d, drawn):
+    """The study copy as a PdfWriter, from the original slides (d.src) and what d drew. Returns (writer, {slide: output index},
+    {solve page: output index}, [label of each output page])."""
+    overlay, idea, tags_at, groups = drawn.overlay, drawn.idea, drawn.tags_at, drawn.groups
+    solve = PdfReader(d.paths['solve'])
+    ov_pages = PdfReader(d.paths['notes']).pages if overlay else []
+    idea_pages = PdfReader(d.paths['ideas']).pages if idea else []
+    tag_pages = PdfReader(d.paths['tags']).pages
     w, kinds, out_page, solve_at = PdfWriter(), [], {}, {}
 
     def add(page, kind, slide, tag):
@@ -337,7 +366,7 @@ def merge(plan, d, solve_path, overlay, ov_path, idea, idea_path, tags_at, tags_
                 add(idea_pages[k], 'I', i, 'IDEA')
         for g in groups.get(i, []):
             for k in range(g.start, g.start + g.count):
-                solve_at[k] = add(solve.pages[k], 'S', i, g.tag)
+                solve_at[k] = add(solve.pages[k], 'S', i, 'SOLVE')
     names = _labels(w, kinds)
     _bookmarks(plan, d.src, w, out_page, groups, solve_at)
     w.page_mode = '/UseOutlines'
@@ -402,7 +431,7 @@ def _bookmarks(plan, src, w, out_page, groups, solve_at):
 
 # ---------------------------------------------------------------------------------------------------- 4. VERIFY
 
-def _words(text):
+def _word_counts(text):
     return Counter(re.findall(r'\w+', text or ''))
 
 
@@ -415,7 +444,7 @@ def verify(plan, smap, src, out_path, out_page, expected, log):
     for i, j in out_page.items():
         if labels[j] != str(i):
             rep.add('error', i, 'label', f'slide {i} is labelled {labels[j]!r}')
-        lost = _words(src.pages[i - 1].extract_text()) - _words(out.pages[j].extract_text())
+        lost = _word_counts(src.pages[i - 1].extract_text()) - _word_counts(out.pages[j].extract_text())
         if lost:
             rep.add('error', i, 'changed', f'text of the original slide is missing in the study copy: {sorted(lost)[:8]}')
     landed = set(all_bookmarks(out))
@@ -428,9 +457,9 @@ def verify(plan, smap, src, out_path, out_page, expected, log):
         rep.add('warn', None, 'shaping', f"{''.join(sorted(ts.UNSHAPED))!r} belong to a script that needs text shaping (Arabic, Hebrew, Indic, Thai ...): they are drawn as separate letters, left to right; tell the user, or write those words in transliteration")
     for s in plan.sources.values():
         if s.total is not None:
-            stated = sum(p.marks for q in plan.questions for p in q.places if p.source == s.id and p.marks is not None)
-            if abs(stated - s.total) > 0.01:
-                rep.add('warn', None, 'marks-total', f'{s.id}: the stated marks of its places add up to {stated:g}, the document states {s.total:g}: a question or a mark is missing (or the paper offers a choice)')
+            marks = stated(plan.places_of(s.id))
+            if abs(marks - s.total) > 0.01:
+                rep.add('warn', None, 'marks-total', f'{s.id}: the stated marks of its places add up to {marks:g}, the document states {s.total:g}: a question or a mark is missing (or the paper offers a choice)')
     if smap.unread():
         rep.add('warn', None, 'unread-slides', f'{len(smap.unread())} slides have no text and no reading (first: {smap.unread()[:8]}): run scan.py slides until CLEAN')
     for s in plan.sources.values():
@@ -455,7 +484,7 @@ def verify(plan, smap, src, out_path, out_page, expected, log):
 
 def _draws(elements):
     """True if the elements redraw a figure: a Diagram or a Table (inside Columns too)."""
-    return any(isinstance(e, (Diagram, Table)) or (isinstance(e, Columns) and _draws(e.left + e.right)) for e in elements)
+    return any(isinstance(e, (Diagram, Table)) for e in walk(elements))
 
 
 def undrawn_figures(plan):
@@ -506,12 +535,7 @@ def rehearse(plan, smap):
     """Draw every inserted page into a throwaway folder: what --check runs, so content that cannot be drawn (an equation
     outside the LaTeX subset, broken markup) is reported before a build."""
     with tempfile.TemporaryDirectory(prefix='exam-prep-check-') as tmp:
-        d = Drawing(plan, smap, PdfReader(plan.slides), tmp)
-        c = canvas.Canvas(os.path.join(tmp, 'solve.pdf'))
-        d.legend(c)
-        d.solve_sets(c)
-        c.save()
-        d.annotations(os.path.join(tmp, 'notes.pdf'), os.path.join(tmp, 'ideas.pdf'))
+        Drawing(plan, smap, PdfReader(plan.slides), tmp).draw()
 
 
 def _check_targets(plan, out_dir):
@@ -526,31 +550,25 @@ def _check_targets(plan, out_dir):
 def build(plan, smap, out_dir):
     _check_targets(plan, out_dir)
     with tempfile.TemporaryDirectory(prefix='exam-prep-') as tmp:
-        paths = {k: os.path.join(tmp, f'{k}.pdf') for k in ('solve', 'notes', 'ideas', 'tags', 'out')}
-        src = PdfReader(plan.slides)
-        d = Drawing(plan, smap, src, tmp)
-        c = canvas.Canvas(paths['solve'])
-        d.legend(c)
-        groups, spans = d.solve_sets(c)
-        c.save()
-        overlay, idea = d.annotations(paths['notes'], paths['ideas'])
-        tags_at = d.corner_tags(paths['tags'])
-        w, out_page, solve_at, names = merge(plan, d, paths['solve'], overlay, paths['notes'], idea, paths['ideas'], tags_at, paths['tags'], groups)
-        with open(paths['out'], 'wb') as fh:
+        d = Drawing(plan, smap, PdfReader(plan.slides), tmp)
+        drawn = d.draw()
+        w, out_page, solve_at, names = merge(plan, d, drawn)
+        out = os.path.join(tmp, 'out.pdf')
+        with open(out, 'wb') as fh:
             w.write(fh)
-        n_drawn, n_idea = len(PdfReader(paths['solve']).pages) - 1, sum(n for _, n in idea.values())
-        rep = verify(plan, smap, src, paths['out'], out_page, smap.n + 1 + n_drawn + n_idea, d.log)
-        n_solve = n_drawn
+        n_solve, n_idea = len(PdfReader(d.paths['solve']).pages) - 1, sum(n for _, n in drawn.idea.values())     # the legend is not a solve page
+        rep = verify(plan, smap, d.src, out, out_page, smap.n + 1 + n_solve + n_idea, d.log)
         rep.show()
         if rep.of('error'):
             raise UserError('the study copy failed verification (errors above); nothing was published and OUT_DIR is unchanged')
-        layout = dict(question={qid: dict(first=solve_at[f] + 1, last=solve_at[l] + 1, label_first=names[solve_at[f]], label_last=names[solve_at[l]]) for qid, (f, l) in spans.items()},
+        layout = dict(question={qid: dict(first=solve_at[f] + 1, last=solve_at[l] + 1, label_first=names[solve_at[f]], label_last=names[solve_at[l]])
+                                for qid, (f, l) in drawn.spans.items()},
                       chapter_page={t: out_page[p] + 1 for t, p in plan.chapters},
-                      solve_set={g.topic: dict(label=names[solve_at[g.start]], page=solve_at[g.start] + 1) for inserts in groups.values() for g in inserts if g.topic})
+                      solve_set={g.topic: dict(label=names[solve_at[g.start]], page=solve_at[g.start] + 1) for inserts in drawn.groups.values() for g in inserts if g.topic})
         counts = dict(slides=smap.n, solve_pages=n_solve, idea_slides=n_idea, total_pages=len(w.pages), notes_placed=sum(1 for e in d.log if e[2] == 'note'),
-                      **{t: list(plan.tags.values()).count(t) for t in planning.SLIDE_TAGS})
+                      **plan.tag_counts())
         with Staging(out_dir, manifest='build.json') as st:
-            shutil.copyfile(paths['out'], st.path(plan.output_pdf))
+            shutil.copyfile(out, st.path(plan.output_pdf))
             sheets = index.write(plan, layout, st.path(plan.output_index))
             products = {n: file_hash(st.path(n)) for n in (plan.output_pdf, plan.output_index)}
             save_json(st.path('build.json'), dict(built=time.strftime('%Y-%m-%d %H:%M:%S'), inputs=_inputs(plan), products=products, counts=counts, report=rep.as_dict()))

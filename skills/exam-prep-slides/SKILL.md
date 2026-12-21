@@ -159,6 +159,6 @@ Keep a task list; this is long work. Every command ends with `STATUS: CLEAN` or 
 - A deck whose bullets are drawn with a symbol font (Wingdings, Symbol, ZapfDingbats) extracts each bullet as an unreadable character, often as a line of its own. Unreadable characters at the start of a line count as bullets, not as garbled text, and a lone bullet is joined to the text beside it.
 - Greek letters and math signs typed in the Symbol font are decoded to Unicode. Wingdings arrows (such as `◊` for ⇒) are not: read such a line in the slide image before you quote it.
 - A `$` in question or answer text starts math. Write `\$` for the character, also inside `Code` lines (for example a PDA's bottom-of-stack marker).
-- The docs scan may list a state name such as `q0` or `q1` as a question number. Drop such entries when you write config.py.
+- The docs scan counts `Q` plus a number at the start of a line as a question number only with a capital Q, so a state name such as `q0` is not one. A state written `Q0` still is: drop such entries when you write config.py.
 - Labels that sit side by side on one row (diagram boxes, table-like layouts) are extracted as one text line. To point a note at one of them, give `annotate` a box `(x0, top, x1, bottom)`, not a text.
 - A section slide with a photograph behind its text passes the photograph on to the solve pages that follow it. Register the deck's ordinary look and assign it with `look()` (`references/content.md`).

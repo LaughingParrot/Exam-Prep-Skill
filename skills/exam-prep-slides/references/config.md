@@ -109,7 +109,7 @@ annotate(page, target, text, *, idea=None, title=None, look=None, idea_only=Fals
 ```
 - `target`: a box `(x0, top, x1, bottom)` in points from the slide's top-left, or a text that occurs in one positioned line of the slide. The slide map's `lines` hold every line's box.
 - `text`: one to three short lines that fill the gap (SKILL.md R10).
-- When the note cannot be placed without covering something, an IDEA slide follows the slide instead. Its content is `idea=[...]`, by default the note's text; its title is `title`; its look is `look`. `idea_only=True` skips the note and inserts the IDEA slide directly.
+- When the note cannot be placed without covering something, an IDEA slide follows the slide instead. Its content is `idea=[...]`, by default the note's text; its title is "Idea: " and `title`, by default the slide's own title ("Idea: slide N" when it has none); its look is `look`. Give `title` whenever you give `idea`, so the slide says what it explains. `idea_only=True` skips the note and inserts the IDEA slide directly.
 - An annotated slide is always tagged KEY.
 
 ## Looks and tags

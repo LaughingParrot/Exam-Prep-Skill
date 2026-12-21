@@ -29,7 +29,7 @@ from statistics import median
 from typing import Optional
 
 from base import UserError, chapter_of, natural, page_range, pdf_pages
-from render import TEMPLATES, Break, Code, Columns, Diagram, El, Gap, Note, Table, Text, register_template
+from render import TEMPLATES, Break, Code, Columns, Diagram, El, Gap, Note, Table, Text, register_template, walk
 
 __all__ = ['source', 'topic', 'At', 'Key', 'question', 'annotate', 'look', 'retag', 'register_template',
            'T', 'B', 'H', 'N', 'AI', 'Text', 'Note', 'Gap', 'Break', 'Code', 'Table', 'Columns', 'Diagram']
@@ -198,12 +198,14 @@ def _elements(v):
     return isinstance(v, (list, tuple)) and v and all(isinstance(e, El) for e in v)
 
 
+def stated(places):
+    """The marks the places state, added up (a place that states none adds nothing)."""
+    return sum(p.marks for p in places if p.marks is not None)
+
+
 def _ai_lines(elements):
     """True if any element (inside Columns too) is an AI-completed line."""
-    for e in elements:
-        if getattr(e, 'ai', False) or (isinstance(e, Columns) and _ai_lines(e.left + e.right)):
-            return True
-    return False
+    return any(getattr(e, 'ai', False) for e in walk(elements))
 
 
 # ---------------------------------------------------------------------------------------------------- the config API
@@ -385,7 +387,7 @@ class Plan:
         problems += self._check()
         if problems:
             _fail(f'{os.path.basename(path)} is not valid', problems)
-        self.warnings = [f'source {s.id!r} ({s.where}) has no question' for s in self.sources.values() if not any(p.source == s.id for q in self.questions for p in q.places)]
+        self.warnings = [f'source {s.id!r} ({s.where}) has no question' for s in self.sources.values() if not self.places_of(s.id)]
         self._order()
         self._weights()
         self.scale = self._marks()
@@ -626,8 +628,14 @@ class Plan:
 
     # ---- queries
 
-    def source_of(self, place):
-        return self.sources[place.source]
+    def places_of(self, source_id):
+        """Every place at which a source asks a question."""
+        return [p for q in self.questions for p in q.places if p.source == source_id]
+
+    def tag_counts(self):
+        """{tag: number of original slides} for KEY, SKIM and SKIP."""
+        tags = list(self.tags.values())
+        return {t: tags.count(t) for t in SLIDE_TAGS}
 
     def questions_of(self, topic_key):
         return [q for q in self.questions if q.topic == topic_key]
@@ -646,9 +654,9 @@ class Plan:
         """Printed by build.py --check."""
         lines = [f'{len(self.sources)} sources, {len(self.topics)} topics, {len(self.questions)} questions asked at {sum(len(q.places) for q in self.questions)} places']
         for s in sorted(self.sources.values(), key=lambda s: s.rank):
-            n = sum(1 for q in self.questions for p in q.places if p.source == s.id)
+            n = len(self.places_of(s.id))
             lines.append(f'  {s.id:20} {s.kind:10} weight {s.weight:g} ({s.basis}); {n} question(s)' + (f'; UNSURE: {s.unsure}' if s.unsure else ''))
         lines.append('marks scale: ' + ', '.join(f'{c} {v:g}' for c, v, _ in self.scale))
         if self.tags:
-            lines.append('tags: ' + ', '.join(f'{list(self.tags.values()).count(t)} {t}' for t in SLIDE_TAGS))
+            lines.append('tags: ' + ', '.join(f'{n} {t}' for t, n in self.tag_counts().items()))
         return '\n'.join(lines + [f'NOTE: {w}' for w in self.warnings])

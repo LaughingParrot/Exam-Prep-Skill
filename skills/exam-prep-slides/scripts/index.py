@@ -19,7 +19,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 
 from base import pages_text, range_text
-from plan import SLIDE_TAGS, TAGS
+from plan import SLIDE_TAGS, TAGS, stated
 
 HEAD_FILL = PatternFill('solid', fgColor='F3F3F3')
 
@@ -133,11 +133,11 @@ def write(plan, layout, path):
     wsrc = _sheet(wb, 'Sources', ['Id', 'Name', 'Title', 'File', 'Kind', 'Date', 'Made for this course', 'Weight', 'Why this weight', 'Answer file', 'Places', 'Marks stated',
                                   'Total the document states', 'Check', 'Doubts'], [16, 24, 40, 26, 10, 12, 12, 8, 40, 26, 8, 12, 14, 24, 40])
     for src in sorted(srcs.values(), key=lambda s: s.rank):
-        mine = [p for _, p in places if p.source == src.id]
-        stated = sum(p.marks for p in mine if p.marks is not None)
-        check = '' if src.total is None else ('adds up' if abs(stated - src.total) < 0.01 else f'differs by {stated - src.total:+g}')
+        mine = plan.places_of(src.id)
+        marks = stated(mine)
+        check = '' if src.total is None else ('adds up' if abs(marks - src.total) < 0.01 else f'differs by {marks - src.total:+g}')
         wsrc.append([src.id, src.name, src.title, src.file, src.kind, src.date, 'yes' if src.for_course else 'no', src.weight, src.basis, src.answers if src.key else '(same file)',
-                     len(mine), stated, src.total, check, src.unsure])
+                     len(mine), marks, src.total, check, src.unsure])
 
     ms = _sheet(wb, 'Marks scale', ['Size', 'Marks used', 'Based on'], [10, 12, 60])
     for size, value, basis in plan.scale:

@@ -5,14 +5,14 @@ Imports run only downward in this table; there are no cycles.
 
 | Module | Responsibility | Public interface |
 |---|---|---|
-| `base.py` | User errors, verification reports, atomic writes, staging, hashing, page-number text. | `UserError`, `cli`, `Report`, `status`, `pdf_pages`, `atomic_write`, `save_json`, `load_json`, `save_image`, `file_hash`, `Staging`, `page_range`, `range_text`, `pages_text`, `chapter_of`, `natural` |
-| `typeset.py` | Fonts with fallback (PDF standard fonts, then ZapfDingbats, STIX, then a font installed on the machine) and LaTeX equations. | `styled`, `family_of`, `width`, `draw`, `markup`, `tallest`, `rise`, `MISSING`, `UNSHAPED` |
-| `render.py` | Templates (looks), the inserted-slide frame, elements, page flow. | `register_template`, `sized`, `from_map`, `describe`, `Slide`, `Text Note Gap Break Code Table Columns Diagram`, `flow` |
-| `notes.py` | Places a note on an original slide without covering anything. | `place`, `draw` |
-| `scan.py` | Reading and verification of slides and documents; chapter audit; slide suggestions. Command line. | `SlideMap`, `SlideVerifier`, `TypedDoc`, `DocVerifier`, `audit`, `check_bookmarks`, `doc_id` |
-| `plan.py` | The config API, validation of the whole plan, derived values (order, weights, marks, chapters, tags). | `load` → `Plan`, `Plan.resolve(smap)`; the config API (`__all__`); `TAGS` |
+| `base.py` | User errors, verification reports, atomic writes, staging, hashing, page images and ink, page-number text. | `UserError`, `cli`, `Report`, `status`, `pdf_pages`, `atomic_write`, `save_json`, `load_json`, `save_image`, `file_hash`, `Staging`, `page_image`, `PageImages`, `render_page`, `ink_mask`, `ink_share`, `page_range`, `range_text`, `pages_text`, `chapter_of`, `natural` |
+| `typeset.py` | Fonts with fallback (PDF standard fonts, then ZapfDingbats, STIX, then a font installed on the machine) and LaTeX equations. | `styled`, `family_of`, `style_of`, `width`, `draw`, `markup`, `literal`, `rise`, `depth`, `MISSING`, `UNSHAPED` |
+| `render.py` | Templates (looks), the inserted-slide frame, elements, page flow. | `register_template`, `sized`, `from_map`, `describe`, `Surface` → `Slide`, `El` → `Text Note Gap Break Code Table Columns Diagram`, `walk`, `flow`, `CORNER_TAG` |
+| `notes.py` | Places a note on an original slide without covering anything. | `place`, `draw`, `text_size` |
+| `scan.py` | Reading and verification of slides and documents; chapter audit; slide suggestions. Command line. | `SlideMap`, `TypedDoc`, `Verifier` → `SlideVerifier`, `DocVerifier`, `audit`, `check_bookmarks`, `doc_id` |
+| `plan.py` | The config API, validation of the whole plan, derived values (order, weights, marks, chapters, tags). | `load` → `Plan`, `Plan.resolve(smap)`, the queries `places_of`, `questions_of`, `solve_set`, `on_slide`, `tag_counts`; `stated`; the config API (`__all__`); `TAGS` |
 | `index.py` | The question index workbook. | `write(plan, layout, path)` |
-| `build.py` | Draw, merge, verify and publish the study kit. Command line. | `build`, `rehearse`, `verify`, `merge`, `Drawing` |
+| `build.py` | Draw, merge, verify and publish the study kit. Command line. | `build`, `rehearse`, `verify`, `merge`, `Drawing` → `Drawn` |
 
 ## Data flow
 ```
@@ -25,6 +25,23 @@ config.py ──plan.load──► Plan ──resolve(SlideMap)──► chapter
                                                                                          │
                      OUT/<OUTPUT_PDF>, OUT/<OUTPUT_INDEX> (index.py), OUT/build.json ◄───┘
 ```
+
+## Code structure
+Each piece of behaviour has one definition, used everywhere it is needed:
+
+| Shared piece | Defined in | Used by |
+|---|---|---|
+| Rendering a page; telling ink from background | `base.page_image`, `PageImages`, `render_page`, `ink_mask`, `ink_share` | scan (contact sheets, coverage, blank pages, density), render (backgrounds, logos), notes (free space) |
+| The dominant text style of some lines | `typeset.style_of` | scan (a slide's body style), render (a template's body style, the deck's usual one) |
+| Text shown as typed, not as markup | `typeset.literal` | build (an IDEA slide titled after its slide) |
+| A canvas to draw elements on | `render.Surface`; `Slide` adds the deck's look | every element; notes draws its `Note` on a bare `Surface` |
+| One line of text in a colour; a caption | `Surface.write`, `Slide.caption` | the frame, bullets, tables, diagrams |
+| Elements inside elements | `El.walk`, `render.walk` (`Columns` yields its columns) | plan (`AI` lines), build (figures redrawn) |
+| The corner tag's size | `render.CORNER_TAG` | build (draws it), notes (keeps clear of it) |
+| What every check of a reading does | `scan.Verifier`: the report, text-layer checks (`garbled`, `spacing`), pages to review, review sheets | `SlideVerifier`, `DocVerifier` |
+| What every readings file must be | `scan._readings`: numbers in range, known fields, `force` / `checked`, `accept` | `SlideMap.merge`, `TypedDoc.merge` |
+| Places, stated marks, tag counts | `Plan.places_of`, `plan.stated`, `Plan.tag_counts` | build (summaries, verification, counts), index (Sources sheet), `Plan.summary` |
+| Every inserted page, drawn once | `Drawing.draw` → `Drawn` | `build` (then merged) and `rehearse` (`--check`) |
 
 ## Transaction guarantees (ACID)
 - **Atomic.**
@@ -56,7 +73,7 @@ config.py ──plan.load──► Plan ──resolve(SlideMap)──► chapter
 - **No subject knowledge in code.** Subject-specific content belongs in config.py and `checks.py`, never in the scripts.
 
 ## How a look is measured (`render.from_map`)
-- Each part of a look comes from the anchor slide when the anchor has it, otherwise from the nearest slide that does (`_nearest`).
+- Each part of a look comes from the anchor slide when the anchor has it, otherwise from the nearest slide that does (`_nearest_slide`).
 - Fonts and colours come only from slides read from their text layer (`_measured`). A slide the model read has no measured style, so it is used only when no slide has a text layer.
 - The body style and margins come from running text (`_prose`): lines below the title, above the footer and outside tables, preferring a slide with bullets. A centred table or diagram labels would otherwise give a narrow column or a small size. Styles are counted by characters, so a one-character bullet line never sets the body colour.
 - Bands and logos of a picture slide come from the nearest measured slide.
@@ -66,6 +83,8 @@ config.py ──plan.load──► Plan ──resolve(SlideMap)──► chapter
 - Logos: a small image or edge rectangle counts as decoration only when the same box is on a nearby slide (`_decor`, ±4 slides), so pieces of a diagram are not copied as logos. On a picture background the title ends where ink starts in the right half of the title band (`_ink_right`), and the footer stacks above the lowest band that spans the page (`_ink_bottom`).
 - The legend after slide 1 takes the look of the first anchor, because slide 1 is usually a cover.
 - On extraction (`scan.read_slide`), a bullet drawn apart from its text (`_join_bullets`) is joined to the line beside it.
+- A page whose text layer has no space characters (LaTeX output) is read with its own word gap (`scan._x_tolerance`): the gaps between neighbouring characters, in em, are split into letter gaps and word gaps by Otsu's threshold. Pages with spaces, pages written in scripts without spaces, and pages with no clear word gaps keep pdfplumber's default. Text that still runs together is reported as `spacing`.
+- A note on an original slide (`notes.place`) is set at `NOTE_TEXT` of that slide's body size (between 12.5 and 18 points), and its box widths grow with it.
 
 ## How slides are classified (`scan.SlideMap._dividers`, `scan.AGENDA`)
 - A slide's kind is `content` unless a rule below says otherwise. A content slide with a figure (`scan.has_figure`: pictures covering at least 2% of the page and under 60%, or at least 6 drawn shapes outside table boxes) is never a divider.
@@ -93,12 +112,14 @@ config.py ──plan.load──► Plan ──resolve(SlideMap)──► chapter
 
 ## Extending
 - **A new element** (for example a chart or a chemical structure):
-  - Subclass `render.El` with `height(s, w)` and `draw(s, x, y, w)`, plus `split(s, w, room)` if it can continue on the next slide.
+  - Subclass `render.El` with `height(s, w)` and `draw(s, x, y, w)`, plus `split(s, w, room)` if it can continue on the next slide, and `walk()` if it holds other elements (as `Columns` does).
+  - Draw a line of text with `s.write` and a caption with `s.caption`.
   - Use `typeset.draw` and `typeset.width` for one-line text and `render.P` for paragraphs. They give the same mini-markup, equations and font fallback everywhere.
   - Validate the arguments in `__init__` and raise `UserError`: the error then cites the config.py line.
   - A problem that shows only at drawing time (sizes, overlaps, as in `Diagram._fits`) raises `UserError` in `draw`: `build.py --check` rehearses every page, so it is reported with the config.py line before a build.
   - Export it from `plan.__all__`, and document it in `references/content.md`.
-- **A new check on a reading:** add a method to `SlideVerifier` or `DocVerifier` that calls `report.add(level, page, code, message)`, and document the code in `references/readings.md`.
+- **A new check on a reading:** add a method to `SlideVerifier` or `DocVerifier` that calls `report.add(level, page, code, message)`, and call it from `run`. A check that holds for slides and documents alike belongs in `Verifier`. Document the code in `references/readings.md`.
+- **A new field in a readings file:** add it to the reader's `ALLOWED` and check its value in its `merge`; `_readings` does the checks every readings file shares.
 - **A new check on the build:** add it to `build.verify`. Use `error` only when publishing the PDF would break a rule in SKILL.md.
 - **A new source kind:** add it to `plan.KINDS`, and describe it in `references/config.md`.
 - **A new index sheet:** add it to `index.write`, using only data in `Plan` and `layout`.

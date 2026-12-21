@@ -8,8 +8,9 @@
                from_map() measures one from the slide map, register_template() adds one by hand, sized() fits one to a page size.
 2. Slide       one inserted page: frame (background, bands, title, source footer lines, footnote), then content in LOGICAL points
                (the page is scaled to a height of 540, so sizes mean the same on 4:3, 16:9 or larger exports).
-3. Elements    Text Note Gap Break Code Table Columns Diagram. Each has height(s, w) and draw(s, x, y, w) -> height used; Code and
-               Table also split(s, w, room) -> (part, rest) to continue on the next slide.
+3. Elements    Text Note Gap Break Code Table Columns Diagram (subclasses of El). Each has height(s, w) and draw(s, x, y, w) -> height
+               used; Code, Table and Columns also split(s, w, room) -> (part, rest) to continue on the next slide; walk(elements)
+               reaches the elements inside Columns too. Slide is a Surface: a note on an original slide draws on a bare Surface.
 4. flow()      lays a list of elements over as many slides as needed.
 """
 import copy
@@ -25,9 +26,10 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.platypus import Paragraph
 
 import typeset as ts
-from base import UserError
+from base import UserError, render_page
 
 LOGICAL_H = 540
+CORNER_TAG = 46                    # side of the KEY / SKIM / SKIP / SOLVE / IDEA triangle in a slide's top-right corner, points
 NOTE_INK, NOTE_FILL, NOTE_EDGE = '#B45F06', '#FFF6EA', '#F0C28A'
 FOOTER_INK, FOOTER_SIZE = '#6B6B6B', 7.5
 MIN_BODY, MAX_BODY = 14, 20        # body size of inserted slides: readable, and dense enough for solutions
@@ -64,8 +66,10 @@ def readable(ink, ground, ratio=3):
 
 class P(Paragraph):
     """A wrapped paragraph: ReportLab mini-markup (<b> <i> <super> <sub>, &lt;) and $...$ equations. It is laid out for the width
-    it is wrapped in: an equation wider than that is scaled down to fit, the line height grows to the tallest equation, and the
-    first line gets room above it for an equation that rises higher than the font."""
+    it is wrapped in: an equation wider than that is scaled down to fit, the lines move apart so that the highest equation clears the
+    line above it (its descenders, or the deepest equation) by LINE_GAP, and the first line gets room above it for an equation
+    that rises higher than the font."""
+    LINE_GAP = 0.3       # least clear space between two lines with equations, in em: what plain text leaves (1.22 em leading)
 
     def __init__(self, text, font, size, color, align=TA_LEFT, indent=0, first=0):
         self.source = (text, font, size, hexstr(color), align, indent, first)
@@ -74,7 +78,9 @@ class P(Paragraph):
     def _layout(self, room):
         text, font, size, color, align, indent, first = self.source
         self.room = room
-        lead = max(size * 1.22, ts.tallest(text, size, room) + 3)
+        above = max(ts.rise(text, size, room), pdfmetrics.getAscent(font, size))
+        below = max(ts.depth(text, size, room), -pdfmetrics.getDescent(font, size))
+        lead = max(size * 1.22, above + below + self.LINE_GAP * size)
         style = ParagraphStyle('p', fontName=font, fontSize=size, leading=lead, textColor=col(color), alignment=align, leftIndent=indent,
                                firstLineIndent=first)
         try:
@@ -156,7 +162,7 @@ def sized(name, page_size):
     return key
 
 
-def _nearest(smap, n, test, reach=40):
+def _nearest_slide(smap, n, test, reach=40):
     """The record of the slide closest to n (n itself first) for which test(record) is true, or None."""
     for d in range(reach + 1):
         for k in (n - d, n + d) if d else (n,):
@@ -165,15 +171,9 @@ def _nearest(smap, n, test, reach=40):
     return None
 
 
-def _render(pdf_path, page_no, dpi):
-    import pdfplumber
-    with pdfplumber.open(pdf_path) as doc:
-        return doc.pages[page_no - 1].to_image(resolution=dpi).original.convert('RGB')
-
-
 def _background(pdf_path, p, tmp):
     """(solid colour or None, background picture path or None) of a slide."""
-    img = _render(pdf_path, p['page'], 36)
+    img = render_page(pdf_path, p['page'], 36)
     w, h = img.size
     border = [img.getpixel((x, y)) for x in range(0, w, 3) for y in (int(h * 0.5), h - 2)] + [img.getpixel((x, y)) for y in range(0, h, 3) for x in (1, w - 2)]
     common, count = max(((c, border.count(c)) for c in set(border)), key=lambda x: x[1])
@@ -253,7 +253,7 @@ def _decor(pdf_path, p, tmp, background, near=()):
              and (not near or any(same(i, j) for q in near for j in q['images']))]
     if small:
         dpi = 200
-        img, k = _render(pdf_path, p['page'], dpi), dpi / 72
+        img, k = render_page(pdf_path, p['page'], dpi), dpi / 72
         for j, i in enumerate(small):
             path = os.path.join(tmp, f'logo_{p["page"]}_{j}.png')
             img.crop((int(i['x0'] * k), int(i['top'] * k), int(i['x1'] * k), int(i['bottom'] * k))).save(path)
@@ -263,7 +263,7 @@ def _decor(pdf_path, p, tmp, background, near=()):
 
 def _table_style(smap, n):
     """Style of the table on the nearest slide that has one (the defaults if the deck has none)."""
-    p = _nearest(smap, n, lambda q: q['tables'])
+    p = _nearest_slide(smap, n, lambda q: q['tables'])
     style = dict(DEFAULT_TABLE)
     if not p:
         return style
@@ -291,7 +291,7 @@ def _prose(q):
 def _measured(smap, n, test):
     """The nearest slide passing test whose style was measured from its text layer; a slide the model read has no measured fonts or
     colours, so it is used only when no slide has a text layer."""
-    return _nearest(smap, n, lambda q: q['source'] == 'text' and test(q)) or _nearest(smap, n, test)
+    return _nearest_slide(smap, n, lambda q: q['source'] == 'text' and test(q)) or _nearest_slide(smap, n, test)
 
 
 def _ink_right(png, w, h, top, size):
@@ -349,12 +349,7 @@ def _usual_body(smap):
     """The deck's most common body text style (font, size, colour) over its measured content slides, or None."""
     key = ('body', smap.pdf)
     if key not in _USUAL:
-        weight = Counter()
-        for q in smap.pages:
-            if q['source'] == 'text' and q['kind'] == 'content':
-                for l in _prose(q):
-                    weight[(l['font'], l['size'], l['color'])] += len(l['text'])
-        _USUAL[key] = weight.most_common(1)[0][0] if weight else None
+        _USUAL[key] = ts.style_of([l for q in smap.pages if q['source'] == 'text' and q['kind'] == 'content' for l in _prose(q)])
     return _USUAL[key]
 
 
@@ -375,10 +370,7 @@ def from_map(smap, n, tmp):
         look.update(tfont=t['font'], tbold=t['bold'], titalic=t['italic'], tsize=t['size'], tcolor=t['color'], talign=t['align'], ttop=t['top'], tx=t['x0'])
     if bsrc:
         prose = _prose(bsrc)
-        weight = Counter()
-        for l in prose:
-            weight[(l['font'], l['size'], l['color'])] += len(l['text'])
-        font, size, colour = weight.most_common(1)[0][0]
+        font, size, colour = ts.style_of(prose)
         usual = _usual_body(smap)
         if usual and (font != usual[0] or abs(size - usual[1]) > 0.15 * usual[1]):
             font, size, colour = usual          # a slide set mostly in a code face or small print does not set the body text
@@ -421,12 +413,29 @@ def describe(name):
 
 # ---------------------------------------------------------------------------------------------------- 2. the slide
 
-class Slide:
+class Surface:
+    """Where elements draw: a canvas and the body font. An element needs no more to draw a note on an original slide
+    (notes.py); Slide adds the deck's look and the room left."""
+
+    def __init__(self, c, font='Sans'):
+        self.c, self.font = c, font
+
+    def font_for(self, bold=False, italic=False):
+        return ts.styled(self.font, bold, italic)
+
+    def write(self, x, y, text, font, size, ink, align='l'):
+        """One line of text (mini-markup and equations) in colour ink, baseline at y; align as in typeset.draw."""
+        self.c.setFillColor(col(ink))
+        ts.draw(self.c, x, y, text, font, size, hexstr(ink), align)
+
+
+class Slide(Surface):
     """One inserted slide. After frame() content is drawn in logical points: x from 0 to w_logical, y from 540 (top) down;
     x0 / x1 bound the content, y is the next free line and ybot the lowest one (above the footer)."""
 
     def __init__(self, c, tpl, title, footer=(), footnote=None):
-        self.c, self.t = c, TEMPLATES[tpl]
+        self.t = TEMPLATES[tpl]
+        super().__init__(c, self.t['font'])
         self.title, self.footer, self.footnote = title, list(footer), footnote
         self.W, self.H = self.t['page']
         self.k = self.H / LOGICAL_H
@@ -434,14 +443,15 @@ class Slide:
         self.x0 = self.t['margin_l'] / self.k
         self.x1 = self.w_logical - self.t['margin_r'] / self.k
         self.y = LOGICAL_H - self.t['content_top'] / self.k
-        self.font, self.body = self.t['font'], self.t['body']
+        self.body = self.t['body']
         # the colour behind the content: the fill, or for a picture background the opposite of the body text that reads on it
         self.ground = self.t['background'] or (('#000000' if _luminance(self.body) > 0.5 else '#FFFFFF') if self.t['background_image'] else '#FFFFFF')
         self.size = max(MIN_BODY, min(MAX_BODY, self.t['size'] / self.k))
         self.ybot = 0
 
-    def font_for(self, bold=False, italic=False):
-        return ts.styled(self.font, bold, italic)
+    def caption(self, x, y, text, size):
+        """A caption above a table or diagram: bold, in the deck's accent colour (or black or white where that is hard to read)."""
+        self.write(x, y, text, self.font_for(bold=True), size, readable(hexstr(self.t['accent']), self.ground))
 
     def frame(self):
         c, t, W, H, k = self.c, self.t, self.W, self.H, self.k
@@ -470,21 +480,19 @@ class Slide:
         base = H - (t['ttop'] + t['tsize'] * 0.5) - size * 0.35
         tw = ts.width(self.title, font, size)
         tx = (left + right) / 2 - tw / 2 if t['talign'] == 'c' else (right - tw if t['talign'] == 'r' else left)
-        c.setFillColor(col(t['tcolor']))
-        ts.draw(c, tx, base, self.title, font, size, hexstr(t['tcolor']))
+        self.write(tx, base, self.title, font, size, t['tcolor'])
 
         # footer lines (sources), bottom-up, just above any bottom band copied from the deck; the footnote above them
         bottom = [top for _, top, _, _, _ in t['rects'] if top > H * 0.85] + [top for _, _, top, _, _ in t['images'] if top > H * 0.85]
         bottom += [t['foot_top']] if t['foot_top'] else []
         y = (H - min(bottom) + 3) if bottom else 8 * k
         fs, room, ink = FOOTER_SIZE * k, W - 60 * k, readable(FOOTER_INK, self.ground, 4.5)
-        c.setFillColor(col(ink))
         for line in reversed(self.footer):
-            ts.draw(c, 30 * k, y, clip(line, 'Sans', fs, room), 'Sans', fs, ink)
+            self.write(30 * k, y, clip(line, 'Sans', fs, room), 'Sans', fs, ink)
             y += fs * 1.3
         if self.footnote:
             y += 2 * k
-            ts.draw(c, 30 * k, y, clip(self.footnote, 'Sans-I', fs, room), 'Sans-I', fs, ink)
+            self.write(30 * k, y, clip(self.footnote, 'Sans-I', fs, room), 'Sans-I', fs, ink)
             y += fs + 3 * k
             c.setStrokeColor(col('#9A9A9A'))
             c.setLineWidth(0.4)
@@ -499,6 +507,9 @@ class Slide:
 # ---------------------------------------------------------------------------------------------------- 3. elements
 
 class El:
+    """An element of an inserted slide. height(s, w) and draw(s, x, y, w) -> height used, on Slide s at width w (logical points);
+    split(s, w, room) -> (part that fits in room, rest) or None when it cannot continue on the next slide."""
+
     def height(self, s, w):
         raise NotImplementedError
 
@@ -507,6 +518,16 @@ class El:
 
     def split(self, s, w, room):
         return None
+
+    def walk(self):
+        """This element and every element inside it."""
+        yield self
+
+
+def walk(elements):
+    """Every element of a list, and every element inside them (the columns of Columns)."""
+    for e in elements:
+        yield from e.walk()
 
 
 _ENUM = r'(?:[A-Za-z]|[ivx]{1,5}|[IVX]{1,5}|\d{1,3}(?:\.\d{1,3})*)'
@@ -561,8 +582,7 @@ class Text(El):
             ch = s.t['bullet'] if first else s.t['bullet2']
             size = self.size or s.size
             ink = s.t['bcolor'] if first else s.t['b2color']
-            s.c.setFillColor(col(ink))
-            ts.draw(s.c, x + self.indent + self.lvl * 24 + 2, y - size * 0.95, ch, 'Sans', size * (0.7 if ch in '●■' else 1), ink)
+            s.write(x + self.indent + self.lvl * 24 + 2, y - size * 0.95, ch, 'Sans', size * (0.7 if ch in '●■' else 1), ink)
         return h + self.after
 
 
@@ -746,9 +766,7 @@ class Table(El):
         rh = self._rh(s, w)
         x0 = x + (w - sum(ws)) / 2 if self.align == 'c' else x
         if self.title:
-            accent = readable(hexstr(s.t['accent']), s.ground)
-            c.setFillColor(col(accent))
-            ts.draw(c, x0, y - fs - 1, self.title, s.font_for(bold=True), fs + 1, accent)
+            s.caption(x0, y - fs - 1, self.title, fs + 1)
             y -= self._cap(s, w)
         covered, lefts = self._covered(), [x0 + sum(ws[:i]) for i in range(len(ws))]
         for r, row in enumerate(self.rows):
@@ -769,10 +787,8 @@ class Table(El):
                     continue
                 font = self._font(s, r < self.header or r in self.boldrows or (self.fcb and i == 0))
                 text, ink = (v[1:], '#C00000') if v.startswith('!') else (v, style['color'])
-                ink = readable(ink, ground)
                 size = fit(text, font, fs, cw - 4)
-                c.setFillColor(col(ink))
-                ts.draw(c, cx + cw / 2, top - ch / 2 - size * 0.35, text, font, size, ink, 'c')
+                s.write(cx + cw / 2, top - ch / 2 - size * 0.35, text, font, size, readable(ink, ground), 'c')
         return self.height(s, w)
 
 
@@ -784,6 +800,10 @@ class Columns(El):
 
     def _ws(self, w):
         return w * self.share - self.gap / 2, w * (1 - self.share) - self.gap / 2
+
+    def walk(self):
+        yield self
+        yield from walk(self.left + self.right)
 
     def height(self, s, w):
         a, b = self._ws(w)
@@ -1099,14 +1119,10 @@ class Diagram(El):
     @staticmethod
     def _cost(curve, boxes, skip, area):
         """(nodes passed through, how far the curve leaves the diagram's area) of an edge's curve, sampled along it."""
-        p0, c1, c2, p3, _ = curve
         x0, y0, x1, y1 = area
         hits, out = set(), 0.0
         for i in range(1, 20):
-            t = i / 20
-            u = 1 - t
-            px = u ** 3 * p0[0] + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t ** 3 * p3[0]
-            py = u ** 3 * p0[1] + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t ** 3 * p3[1]
+            px, py = _bezier(curve, i / 20)
             out = max(out, x0 - px, px - x1, y0 - py, py - y1)
             hits |= {n for n, (cx, cy, hw, hh, _) in boxes.items() if n not in skip and abs(px - cx) < hw + 3 and abs(py - cy) < hh + 3}
         return len(hits), out
@@ -1150,34 +1166,33 @@ class Diagram(El):
         c.setFillColor(col(s.ground))
         c.rect(x0, y0, x1 - x0, y1 - y0, stroke=0, fill=1)
         ink = readable(ink, s.ground)
-        c.setFillColor(col(ink))
         for i, t in enumerate(lines):
-            ts.draw(c, at[0], top - i * lead - 1, t, s.font_for(), size, hexstr(ink), 'c')
+            s.write(at[0], top - i * lead - 1, t, s.font_for(), size, ink, 'c')
 
-    def _free_spot(self, s, lab, curve, lines, taken, lean=0.0):
-        """Where an edge label goes: its usual point, else the first point further along the curve whose box overlaps no label or
-        node already there (labels of edges that fan out of one node would otherwise sit on each other). lean > 0 moves the
-        label towards the end of the edge, lean < 0 towards its start: away from a node many edges meet at."""
-        p0, c1, c2, p3 = curve
-        def at(t):
-            u = 1 - t
-            return tuple(u ** 3 * p0[i] + 3 * u * u * t * c1[i] + 3 * u * t * t * c2[i] + t ** 3 * p3[i] for i in (0, 1))
+    def _free_spot(self, s, lab, curve, lines, taken, area, lean=0.0):
+        """Where an edge label goes: its usual point, else the first point further along the curve whose box lies inside the
+        diagram's area (x0, y0, x1, y1) and overlaps no label or node already there (labels of edges that fan out of one node
+        would otherwise sit on each other; a curve that bends out of the area would carry its label onto the text around it).
+        lean > 0 moves the label towards the end of the edge, lean < 0 towards its start: away from a node many edges meet at.
+        When no point is free, the usual point is moved into the area."""
+        ax0, ay0, ax1, ay1 = area
+        at = lambda t: _bezier(curve, t)
         def clear(pt):
             x0, y0, x1, y1, _ = self._label_box(s, pt, lines)
-            return not any(x0 < b[2] and b[0] < x1 and y0 < b[3] and b[1] < y1 for b in taken)
+            inside = ax0 <= x0 and x1 <= ax1 and ay0 <= y0 and y1 <= ay1
+            return inside and not any(x0 < b[2] and b[0] < x1 and y0 < b[3] and b[1] < y1 for b in taken)
         first = [at(0.5 + lean)] if lean else [lab]
         for pt in first + [at(t) for t in (0.35, 0.65, 0.25, 0.75)]:
             if clear(pt):
                 return pt
-        return lab
+        x0, y0, x1, y1, _ = self._label_box(s, lab, lines)
+        return (lab[0] + max(ax0 - x0, 0) - max(x1 - ax1, 0), lab[1] + max(ay0 - y0, 0) - max(y1 - ay1, 0))
 
     def draw(self, s, x, y, w):
         c = s.c
         self._text_size(s)
         if self.title:
-            accent = readable(hexstr(s.t['accent']), s.ground)
-            c.setFillColor(col(accent))
-            ts.draw(c, x, y - self.size - 2, self.title, s.font_for(bold=True), self.size + 2, accent)
+            s.caption(x, y - self.size - 2, self.title, self.size + 2)
             y -= self.size + 14
         at, h, sides = self._geometry(w)
         boxes = {n: self._box(s, n, x, y, w, at, h) for n in self.nodes}
@@ -1205,11 +1220,12 @@ class Diagram(El):
                 half = ts.width(max(str(e.get('label') or '').split('\n'), key=len), s.font_for(), self.size - 1) / 2 + 3 if ux else 0
                 lab = (cx + ux * (reach + half), cy + uy * (reach - 2) - (self.size if uy < 0 else 0) - (self.size * 0.35 if ux else 0))
             else:
-                p0, c1, c2, p3, lab = self._route(e, boxes, pairs, (x, y - h, x + w, y))
+                area = (x, y - h, x + w, y)
+                p0, c1, c2, p3, lab = self._route(e, boxes, pairs, area)
                 if e.get('label'):
                     busy = degree[e['a']] - degree[e['b']]
                     lean = 0.17 if busy >= 3 else -0.17 if busy <= -3 else 0.0
-                    lab = self._free_spot(s, lab, (p0, c1, c2, p3), str(e['label']).split('\n'), taken, lean)
+                    lab = self._free_spot(s, lab, (p0, c1, c2, p3), str(e['label']).split('\n'), taken, area, lean)
             path = c.beginPath()
             path.moveTo(*p0)
             path.curveTo(*c1, *c2, *p3)
@@ -1260,11 +1276,17 @@ class Diagram(El):
                 c.drawPath(p, stroke=1, fill=1)
             lines = str(nd.get('text', n if self.auto else '')).split('\n')
             ink, font = readable(nd.get('color') or s.body, fill), s.font_for(bold=nd.get('bold', False))
-            c.setFillColor(col(ink))
             top = cy + (len(lines) - 1) * self.size * 0.62
             for i, line in enumerate(lines):
-                ts.draw(c, cx, top - i * self.size * 1.25 - self.size * 0.35, line, font, self.size, ink, 'c')
+                s.write(cx, top - i * self.size * 1.25 - self.size * 0.35, line, font, self.size, ink, 'c')
         return self.height(s, w)
+
+
+def _bezier(curve, t):
+    """The point at t (0 to 1) along a cubic Bézier curve (start, control 1, control 2, end)."""
+    p0, c1, c2, p3 = curve[:4]
+    u = 1 - t
+    return tuple(u ** 3 * p0[i] + 3 * u * u * t * c1[i] + 3 * u * t * t * c2[i] + t ** 3 * p3[i] for i in (0, 1))
 
 
 def _arrowhead(c, tip, ang):

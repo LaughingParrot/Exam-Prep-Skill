@@ -1,56 +1,49 @@
 """Notes drawn on an original slide: a short ▸ note (the look of render.Note), an outline round the target and a straight arrow.
 
-place(doc, page_no, target_box, text, taken)  renders the slide, finds free space and returns the best placement, or (None, reason)
-                                               when the note is too long or every position would cover something. build.py then
-                                               inserts an IDEA slide after the slide instead.
+place(doc, page_no, target_box, text, taken, size)  renders the slide, finds free space and returns the best placement, or
+                                               (None, reason) when the note is too long or every position would cover something.
+                                               build.py then inserts an IDEA slide after the slide instead.
+text_size(body)                                the note's text size on a slide whose body text is `body` points.
 draw(c, placement)                             draws a placement on a canvas the size of the slide.
 Coordinates are PDF points from the slide's top-left.
 """
 import math
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter
+from PIL import ImageDraw, ImageFilter
 from reportlab.lib.colors import HexColor
 
-from render import Note
-from typeset import styled
+from base import ink_mask, page_image
+from render import CORNER_TAG, Note, Surface
 
 ACCENT = '#E08A1E'                  # outline and arrow; the box keeps Note's pale orange look
-WIDTHS = [260, 230, 200, 170, 140]  # box widths tried, widest first (a wide box needs fewer lines)
+WIDTHS = [260, 230, 200, 170, 140]  # box widths tried, widest first (a wide box needs fewer lines), for text of BASE_SIZE
+BASE_SIZE = 12.5                    # Note's own text size; widths scale with the size actually used
+NOTE_TEXT, MAX_SIZE = 0.65, 18      # a note's text is this share of the slide's body size, between BASE_SIZE and MAX_SIZE
 MAX_LINES = 4                       # a longer note is not a short note: use an idea slide
 PAD, ROOMY, MARGIN = 5, 16, 14      # clear space kept round slide content, extra clearance preferred, space from the slide edge
 TARGET_PAD = 3                      # the outline sits this far outside the target
 MIN_ARROW, MAX_ARROW = 22, 260      # arrow length: the head stays visible and the box stays close
 STEP = 4                            # grid step of the position search
-TAG = 46                            # side of the corner tag triangle (top right)
 TRIES = 4000                        # best-scoring positions whose arrow path is checked
+INK = 40                            # a pixel this far from the slide's background colour, in any channel, is content to keep clear
 
 
-class _Pen:
-    """The little a Note needs from a slide: a canvas and a font."""
-
-    def __init__(self, c=None):
-        self.c = c
-
-    @staticmethod
-    def font_for(bold=False, italic=False):
-        return styled('Sans', bold, italic)
+def text_size(body):
+    return min(max(body * NOTE_TEXT, BASE_SIZE), MAX_SIZE)
 
 
-def _note_size(text, w):
+def _note_size(text, w, size):
     """(paragraph height, line count) of a note of outer width w."""
-    p = Note(text)._para(_Pen())
+    p = Note(text, size)._para(Surface(None))
     _, h = p.wrap(w - 16, 10000)
     return h, len(p.blPara.lines)
 
 
 def _ink(page, taken):
     """Mask (255 = something drawn) of the rendered slide at 1 px per point, plus the corner tag and earlier notes."""
-    img = page.to_image(resolution=72).original.convert('RGB')
-    background = max(img.getcolors(maxcolors=img.width * img.height))[1]
-    r, g, b = ImageChops.difference(img, Image.new('RGB', img.size, background)).split()
-    mask = ImageChops.lighter(ImageChops.lighter(r, g), b).point(lambda v: 255 if v > 40 else 0)
+    mask = ink_mask(page_image(page, 72), INK, colour=True)
     d = ImageDraw.Draw(mask)
-    d.polygon([(mask.width - TAG, 0), (mask.width, 0), (mask.width, TAG)], fill=255)
+    d.polygon([(mask.width - CORNER_TAG, 0), (mask.width, 0), (mask.width, CORNER_TAG)], fill=255)
     for kind, geo in taken:
         if kind == 'rect':
             d.rectangle(geo, fill=255)
@@ -76,15 +69,20 @@ def _free(table, x0, y0, x1, y1):
     return table[y1][x1] - table[y0][x1] - table[y1][x0] + table[y0][x0] == 0
 
 
-def _nearest(rect, p):
+def _clamp(p, rect):
+    """The point of rect (x0, y0, x1, y1) nearest to p."""
     return min(max(p[0], rect[0]), rect[2]), min(max(p[1], rect[1]), rect[3])
 
 
-def _candidates(text, tp, pw, ph, near, roomy, sx, sy):
+def _widths(size):
+    return [round(w * size / BASE_SIZE) for w in WIDTHS]
+
+
+def _candidates(text, size, tp, pw, ph, near, roomy, sx, sy):
     """Every free box position with an arrow of allowed length; best first (short arrow, wide box, roomy)."""
-    out = []
-    for w in WIDTHS:
-        h, lines = _note_size(text, w)
+    out, widest = [], _widths(size)[0]
+    for w in _widths(size):
+        h, lines = _note_size(text, w, size)
         if lines > MAX_LINES:
             continue
         bw, bh = w - 8, h + 4
@@ -96,7 +94,7 @@ def _candidates(text, tp, pw, ph, near, roomy, sx, sy):
                 dx, dy = max(tp[0] - (left + bw), left - tp[2], 0), max(tp[1] - (top + bh), top - tp[3], 0)
                 length = math.hypot(dx, dy)
                 if MIN_ARROW <= length <= MAX_ARROW:
-                    out.append((length + 0.15 * (WIDTHS[0] - w) + 0.25 * min(dx, dy) + (0 if _free(roomy, *px) else 60), w, left, top, bw, bh))
+                    out.append((length + 0.15 * (widest - w) + 0.25 * min(dx, dy) + (0 if _free(roomy, *px) else 60), w, left, top, bw, bh))
     return sorted(out)
 
 
@@ -112,27 +110,27 @@ def _arrow_clear(pb, pt, tp, thin, size, sx, sy):
     return True
 
 
-def place(doc, page_no, target, text, taken=()):
+def place(doc, page_no, target, text, taken=(), size=BASE_SIZE):
     """Placement of a note on slide page_no of an open pdfplumber document. target = (x0, top, x1, bottom); taken = obstacles of
     earlier notes on the same slide. Returns (placement, None) or (None, reason)."""
     page = doc.pages[page_no - 1]
     pw, ph = float(page.width), float(page.height)
     tp = (target[0] - TARGET_PAD, target[1] - TARGET_PAD, target[2] + TARGET_PAD, target[3] + TARGET_PAD)
-    if _note_size(text, WIDTHS[0])[1] > MAX_LINES:
+    if _note_size(text, _widths(size)[0], size)[1] > MAX_LINES:
         return None, f'the note is longer than {MAX_LINES} lines'
     ink = _ink(page, taken)
     sx, sy = ink.width / pw, ink.height / ph
     near = _integral(ink.filter(ImageFilter.MaxFilter(2 * PAD + 1)))
     roomy = _integral(ink.filter(ImageFilter.MaxFilter(2 * ROOMY + 1)))
     thin = ink.filter(ImageFilter.MaxFilter(3)).load()
-    for _, w, left, top, bw, bh in _candidates(text, tp, pw, ph, near, roomy, sx, sy)[:TRIES]:
+    for _, w, left, top, bw, bh in _candidates(text, size, tp, pw, ph, near, roomy, sx, sy)[:TRIES]:
         box = (left, top, left + bw, top + bh)
-        pt = _nearest(tp, ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2))
-        pb = _nearest(box, pt)
+        pt = _clamp(((box[0] + box[2]) / 2, (box[1] + box[3]) / 2), tp)
+        pb = _clamp(pt, box)
         if math.hypot(pt[0] - pb[0], pt[1] - pb[1]) < MIN_ARROW or not _arrow_clear(pb, pt, tp, thin, ink.size, sx, sy):
             continue
         obstacles = [('rect', (box[0] - 2, box[1] - 2, box[2] + 2, box[3] + 2)), ('rect', tp), ('line', (pb[0], pb[1], pt[0], pt[1]))]
-        return dict(ph=ph, x=left - 4, top=top, w=w, target=tp, arrow=(pb, pt), text=text, obstacles=obstacles), None
+        return dict(ph=ph, x=left - 4, top=top, w=w, target=tp, arrow=(pb, pt), text=text, size=size, obstacles=obstacles), None
     return None, 'no free space for the note and its arrow without covering slide content'
 
 
@@ -156,5 +154,5 @@ def draw(c, pl):
     head.lineTo(tx - ux * hl + uy * hw, ph - (ty - uy * hl - ux * hw))
     head.close()
     c.drawPath(head, stroke=0, fill=1)
-    Note(pl['text']).draw(_Pen(c), pl['x'], ph - pl['top'], pl['w'])
+    Note(pl['text'], pl['size']).draw(Surface(c), pl['x'], ph - pl['top'], pl['w'])
     c.restoreState()

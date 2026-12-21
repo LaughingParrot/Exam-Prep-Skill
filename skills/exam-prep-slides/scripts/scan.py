@@ -13,7 +13,7 @@ One pipeline for both commands; run the command again after every change until i
 Products in WORK: _slide_map.json (cache, keyed by the PDF's content hash), titles.txt, slides_verification.json, chapters.json,
 typed/<id>.json and .txt (typed version, with an identification profile), typed/<id>_verification.json, sheets/.
 
-Sections:  1 helpers   2 sheets   3 SlideMap   4 SlideVerifier   5 chapters   6 TypedDoc   7 DocVerifier   8 command line
+Sections:  1 helpers   2 sheets   3 SlideMap   4 Verifier, SlideVerifier   5 chapters   6 TypedDoc   7 DocVerifier   8 command line
 SlideMap is what build.py and plan.py use. Slide coordinates are PDF points from the top-left.
 """
 import argparse
@@ -32,8 +32,8 @@ import pdfplumber
 from PIL import Image, ImageChops, ImageDraw, ImageFont
 from pypdf import PdfReader
 
-from base import Report, UserError, atomic_write, cli, file_hash, load_json, pdf_pages, save_image, save_json, status
-from typeset import family_of
+from base import PageImages, Report, UserError, atomic_write, cli, file_hash, ink_mask, ink_share, load_json, pdf_pages, save_image, save_json, status
+from typeset import family_of, style_of
 
 # ---------------------------------------------------------------------------------------------------- 1. helpers
 
@@ -143,20 +143,36 @@ def _join_bullets(lines):
     return lines
 
 
-def _style_of(lines):
-    """(font, size, colour) of most of the text: counted by characters, so short lines (bullets, labels) do not outvote it."""
-    count = Counter()
-    for l in lines:
-        count[(l['font'], l['size'], l['color'])] += len(l['text'])
-    return count.most_common(1)[0][0]
-
-
 def _terms(text):
     return Counter(w for w in re.findall(r'[a-zA-Z][a-zA-Z\-]{2,}', text.lower()) if w not in STOP)
 
 
 def _kind(title):
     return 'admin' if ADMIN.search(title) else 'agenda' if AGENDA.search(title) else 'summary' if SUMMARY.search(title) else 'content'
+
+
+PAGE_NO = re.compile(r'\d{1,4}')       # a line that is only this is a printed slide number
+
+
+def _slide_no(lines):
+    """The printed slide number: the first of the lines that is only a number, or None."""
+    return next((int(l['text']) for l in lines if PAGE_NO.fullmatch(l['text'])), None)
+
+
+def _running(lines):
+    """Running header or footer lines as one text, without a printed slide number."""
+    return ' | '.join(l['text'] for l in lines if not PAGE_NO.fullmatch(l['text']))
+
+
+def _bullet_levels(body, plain=False):
+    """The bullets of a slide's body lines: level 1 when indented past the first bullet, else 0. plain=True records the model's
+    reading, which knows no bullet characters or colours."""
+    bullets = []
+    for l in body:
+        if l['bullet']:
+            level = 0 if not bullets else (1 if l['x0'] > bullets[0]['x0'] + 8 else 0)
+            bullets.append(dict(char='•' if plain else l['bullet'], color=None if plain else l['bullet_color'], x0=l['x0'], level=level, size=l['size']))
+    return bullets
 
 
 def _align(x0, x1, w):
@@ -169,40 +185,79 @@ def _garbled(text):
     return len(re.findall(UNREADABLE, LEAD_UNREADABLE.sub('', text)))
 
 
+# Thai, Lao, Tibetan, Myanmar, Khmer, Japanese kana and Han are written without spaces between words
+NO_SPACE_SCRIPT = re.compile('[\u0e00-\u0eff\u0f00-\u0fff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff66-\uff9f]')
+LONG_RUN = 25           # this many letters in a row is not a word of a language written with spaces: the words ran together
+RUN_TOGETHER = 3        # ... and this many such runs (and 2 % of the words) on a page make its text unreadable
+
+
+def _x_tolerance(chars):
+    """The gap (points) below which two characters of a line belong to one word, for a page whose text layer has no spaces.
+    pdfplumber's default (3 pt) merges the words of tightly set text (LaTeX at 10 pt sets words about 0.25 em apart). The gaps
+    between neighbouring characters, in em, form two groups, letters (about 0) and words; Otsu's threshold splits them. None
+    keeps the default: the page has space characters, is written without spaces (NO_SPACE_SCRIPT), or shows no word gaps."""
+    letters = [c for c in chars if c['text'].strip()]
+    spaces = len(chars) - len(letters)
+    if not letters or spaces * 12 >= len(chars) or sum(bool(NO_SPACE_SCRIPT.match(c['text'])) for c in letters) * 3 > len(letters):
+        return None
+    gaps = sorted((b['x0'] - a['x1']) / a['size'] for a, b in zip(chars, chars[1:])
+                  if a['size'] > 0 and abs(a['top'] - b['top']) < 0.3 * a['size'] and -0.05 * a['size'] <= b['x0'] - a['x1'] <= 0.8 * a['size'])
+    n, total, run, best = len(gaps), sum(gaps), 0.0, None
+    for i in range(1, n):                               # Otsu: the split with the largest variance between the two groups
+        run += gaps[i - 1]
+        if gaps[i] > gaps[i - 1]:
+            m0, m1 = run / i, (total - run) / (n - i)
+            score = i * (n - i) * (m1 - m0) ** 2
+            if best is None or score > best[0]:
+                best = (score, (gaps[i - 1] + gaps[i]) / 2, m0, m1, n - i)
+    if best is None or best[2] > 0.06 or best[3] < 0.15 or best[4] < max(5, 0.05 * n):
+        return None
+    tolerance = min(max(best[1], 0.08), 0.22) * statistics.median(c['size'] for c in letters)
+    return tolerance if tolerance < 3 else None
+
+
+def _run_together(text):
+    """Letter runs of LONG_RUN or more in the parts of the text written with spaces, and the number of words there."""
+    spaced = NO_SPACE_SCRIPT.sub(' ', text)
+    return re.findall(r'[^\W\d_]{%d,}' % LONG_RUN, spaced), len(spaced.split())
+
+
 def _normal(text):
     """Letters and digits only, lower case: the form in which two readings of one text are compared."""
     return re.sub(r'[^0-9a-z]+', '', unicodedata.normalize('NFKC', text).lower())
 
 
-def _accepted(reads, where):
-    """The "accept" field of a readings file: {finding code: reason} for findings about the whole document."""
-    acc = reads.get('accept') or {}
-    if not isinstance(acc, dict) or not all(isinstance(v, str) and v.strip() for v in acc.values()):
+def _readings(reads, where, unit, count, allowed):
+    """A readings file (slide_reads.json, <id>_reads.json; format: references/readings.md) checked for what all of them share.
+    Returns (accepted, entries): accepted = the "accept" field, {finding code: reason} for findings about the whole document;
+    entries = [(number, reading, bad)] with bad(message) -> a UserError that names the file and the entry."""
+    if not isinstance(reads, dict):
+        raise UserError(f'{where} must be an object: {{"<{unit} number>": {{reading}}, "accept": {{"code": "reason it is fine"}}}}')
+    accepted = reads.get('accept') or {}
+    if not isinstance(accepted, dict) or not all(isinstance(v, str) and v.strip() for v in accepted.values()):
         raise UserError(f'{where}: "accept" must be {{"code": "reason it is fine"}}')
-    return acc
+    entries = []
+    for key, r in reads.items():
+        if key == 'accept':
+            continue
+        if not key.isdigit() or not 1 <= int(key) <= count:
+            raise UserError(f'{where}: {key!r} is not a {unit} number of this file (1-{count})')
+        bad = lambda msg, key=key: UserError(f'{where}, {unit} {key}: {msg}')
+        if not isinstance(r, dict):
+            raise bad(f'a reading is an object with the fields {sorted(allowed)}; got {r!r}')
+        if set(r) - allowed:
+            raise bad(f'unknown fields {sorted(set(r) - allowed)}; allowed: {sorted(allowed)}')
+        for f in ('force', 'checked'):
+            if f in r and not isinstance(r[f], bool):
+                raise bad(f'"{f}" must be true or false, got {r[f]!r}')
+        entries.append((int(key), r, bad))
+    return accepted, entries
 
 
 # ---------------------------------------------------------------------------------------------------- 2. rendering and sheets
 
 LAYOUT = {1: (1, 1), 2: (1, 2), 4: (2, 2)}     # tiles per sheet -> (columns, rows)
 GAP = 6
-
-
-class PageImages:
-    """Renders the pages of one PDF. Use as a context manager."""
-
-    def __init__(self, pdf_path):
-        self.pdf_path, self.doc = pdf_path, None
-
-    def __enter__(self):
-        self.doc = pdfplumber.open(self.pdf_path)
-        return self
-
-    def __exit__(self, *exc):
-        self.doc.close()
-
-    def render(self, n, dpi=72):
-        return self.doc.pages[n - 1].to_image(resolution=dpi).original.convert('RGB')
 
 
 def _font(size):
@@ -212,7 +267,7 @@ def _font(size):
         return ImageFont.load_default()
 
 
-def labelled(img, text):
+def captioned(img, text):
     """Copy of the image with `text` boxed in its top-left corner."""
     img = img.copy()
     draw = ImageDraw.Draw(img)
@@ -243,18 +298,6 @@ def write_sheets(tiles, folder, prefix, per_sheet):
     return made
 
 
-def ink_mask(img, threshold=60):
-    """White where a pixel differs clearly from the page's background (its most common grey level)."""
-    gray = img.convert('L')
-    hist = gray.histogram()
-    background = max(range(256), key=hist.__getitem__)
-    return ImageChops.difference(gray, Image.new('L', gray.size, background)).point(lambda v: 255 if v > threshold else 0)
-
-
-def ink_share(mask):
-    return mask.histogram()[255] / (mask.width * mask.height)
-
-
 # ---------------------------------------------------------------------------------------------------- 3. SlideMap
 
 def has_figure(page, tables=()):
@@ -273,7 +316,8 @@ def read_slide(page, page_no):
     """Everything the map records about one slide that has a text layer."""
     pw, ph = float(page.width), float(page.height)
     lines = []
-    for ln in page.extract_text_lines(return_chars=True):
+    tolerance = _x_tolerance(page.chars)
+    for ln in page.extract_text_lines(return_chars=True, **({'x_tolerance': tolerance} if tolerance else {})):
         ln['text'] = _symbol_decoded(ln['text'], ln['chars'])
         for ch in ln['chars']:
             ch['text'] = _symbol_decoded(ch['text'], [ch])
@@ -302,16 +346,8 @@ def read_slide(page, page_no):
     header = [l for l in lines if l['bottom'] < ph * EDGE_ZONE and id(l) not in title_ids]
     footer = [l for l in lines if l['top'] > ph * (1 - EDGE_ZONE)]
     body = [l for l in lines if id(l) not in title_ids and l not in header and l not in footer]
-    slide_no = next((int(l['text']) for l in reversed(header + footer) if re.fullmatch(r'\d{1,4}', l['text'])), None)
-    body_style = None
-    if body:
-        f, s, c = _style_of(body)
-        body_style = dict(font=f, size=s, color=c)
-    bullets = []
-    for l in body:
-        if l['bullet']:
-            level = 0 if not bullets else (1 if l['x0'] > bullets[0]['x0'] + 8 else 0)
-            bullets.append(dict(char=l['bullet'], color=l['bullet_color'], x0=l['x0'], level=level, size=l['size']))
+    style = style_of(body)
+    body_style = dict(zip(('font', 'size', 'color'), style)) if style else None
 
     box = lambda o: dict(x0=round(o['x0'], 1), top=round(o['top'], 1), x1=round(o['x1'], 1), bottom=round(o['bottom'], 1))
     images = [box(i) for i in page.images]
@@ -325,8 +361,8 @@ def read_slide(page, page_no):
             if (x1 - x0) * (bottom - top) <= 0.7 * pw * ph and len(t.rows) >= 2:          # not the background or a band
                 tables.append(dict(x0=round(x0, 1), top=round(top, 1), x1=round(x1, 1), bottom=round(bottom, 1), rows=len(t.rows)))
     return dict(page=page_no, w=round(pw, 1), h=round(ph, 1), title=title, lines=lines, header=' | '.join(l['text'] for l in header),
-                footer=' | '.join(l['text'] for l in footer if not re.fullmatch(r'\d{1,4}', l['text'])), slide_no=slide_no, body=body_style,
-                bullets=bullets, n_body=len(body), images=images, rects=rects, tables=tables, figure=figure, kind=_kind(title['text'] if title else ''),
+                footer=_running(footer), slide_no=_slide_no(reversed(header + footer)), body=body_style,
+                bullets=_bullet_levels(body), n_body=len(body), images=images, rects=rects, tables=tables, figure=figure, kind=_kind(title['text'] if title else ''),
                 terms=dict(_terms(' '.join(l['text'] for l in lines)).most_common(40)), source='text', read=None)
 
 
@@ -336,7 +372,7 @@ class SlideMap:
     pages[i] is the record of slide i+1: text lines (position, font, size, colour), title, running header and footer, slide number,
     key terms, kind (content, divider, agenda, summary, admin), body style, bullets, images, filled shapes, tables, and
     source = 'text' (read from the PDF) or 'model' (from slide_reads.json). outline = the top-level bookmarks [(title, page)]."""
-    VERSION = 8
+    VERSION = 9
 
     def __init__(self, pdf, digest, outline, pages, median_title_size):
         self.pdf, self.digest, self.outline, self.pages, self.median_title_size = pdf, digest, outline, pages, median_title_size
@@ -413,33 +449,19 @@ class SlideMap:
         return smap
 
     # ---- the model's readings
-    ALLOWED = {'title', 'kind', 'lines', 'title_color', 'diagram', 'background', 'note', 'force', 'checked'}
+    ALLOWED = {'title', 'kind', 'lines', 'title_color', 'diagram', 'background', 'note', 'force', 'checked'}       # fields of a reading
 
     def merge(self, reads):
         """Merge slide_reads.json (format: references/readings.md). Returns notes for the user; raises UserError for a malformed reading.
         A slide with a text layer keeps its PDF text, title and boxes unless "force" is true."""
-        if not isinstance(reads, dict):
-            raise UserError('slide_reads.json must be an object: {"<slide number>": {reading}, "accept": {...}}')
-        self.accepted = _accepted(reads, 'slide_reads.json')
+        self.accepted, entries = _readings(reads, 'slide_reads.json', 'slide', self.n, self.ALLOWED)
         notes = []
-        for key, r in reads.items():
-            if key == 'accept':
-                continue
-            if not key.isdigit() or not 1 <= int(key) <= self.n:
-                raise UserError(f'slide_reads.json: {key!r} is not a slide number of this deck (1-{self.n})')
-            n, bad = int(key), lambda msg: UserError(f'slide_reads.json, slide {key}: {msg}')
-            if not isinstance(r, dict):
-                raise bad(f'a reading is an object {{"title": ..., "lines": [...], ...}}; got {r!r}')
-            if set(r) - self.ALLOWED:
-                raise bad(f'unknown fields {sorted(set(r) - self.ALLOWED)}; allowed: {sorted(self.ALLOWED)}')
+        for n, r, bad in entries:
             if r.get('kind') is not None and r['kind'] not in KINDS:
                 raise bad(f'kind must be one of {KINDS}, got {r["kind"]!r}')
             for f in ('title', 'diagram', 'background', 'note'):
                 if r.get(f) is not None and not isinstance(r[f], str):
                     raise bad(f'"{f}" must be text, got {r[f]!r}')
-            for f in ('force', 'checked'):
-                if f in r and not isinstance(r[f], bool):
-                    raise bad(f'"{f}" must be true or false, got {r[f]!r}')
             if r.get('title_color') is not None and not (isinstance(r['title_color'], str) and re.fullmatch(r'#[0-9A-Fa-f]{6}', r['title_color'])):
                 raise bad(f'"title_color" must be "#RRGGBB", got {r["title_color"]!r}')
             if r.get('lines') is not None and not isinstance(r['lines'], list):
@@ -497,15 +519,11 @@ class SlideMap:
             p['title'] = dict(text=' '.join(l['text'] for l in titles), size=max(l['size'] for l in titles), font='Sans', pdf_font='', bold=True, italic=False,
                               color=r.get('title_color') or '#000000', top=min(l['top'] for l in titles), bottom=max(l['bottom'] for l in titles), x0=x0, x1=x1, align=_align(x0, x1, p['w']))
         p['header'] = ' | '.join(l['text'] for l in lines if l['role'] == 'header')
-        p['footer'] = ' | '.join(l['text'] for l in lines if l['role'] == 'footer' and not re.fullmatch(r'\d{1,4}', l['text']))
-        p['slide_no'] = next((int(l['text']) for l in edge if re.fullmatch(r'\d{1,4}', l['text'])), None)
+        p['footer'] = _running([l for l in lines if l['role'] == 'footer'])
+        p['slide_no'] = _slide_no(edge)
         p['n_body'] = len(body)
         p['body'] = dict(font='Sans', size=Counter(l['size'] for l in body).most_common(1)[0][0], color='#000000') if body else None
-        p['bullets'] = []
-        for l in body:
-            if l['bullet']:
-                level = 0 if not p['bullets'] else (1 if l['x0'] > p['bullets'][0]['x0'] + 8 else 0)
-                p['bullets'].append(dict(char='•', color=None, x0=l['x0'], level=level, size=l['size']))
+        p['bullets'] = _bullet_levels(body, plain=True)
         p['kind'] = _kind(p['title']['text'] if p['title'] else '')
         if p['kind'] == 'content' and p['title'] and not body and not r.get('diagram'):
             p['kind'] = 'divider'
@@ -555,19 +573,55 @@ class SlideMap:
         return None
 
 
-# ---------------------------------------------------------------------------------------------------- 4. SlideVerifier
+# ---------------------------------------------------------------------------------------------------- 4. Verifier, SlideVerifier
 
-class SlideVerifier:
-    """Checks that every slide was read properly. run() -> Report; review_tiles() -> the slides the model should look at."""
+class Verifier:
+    """What the checks of slides and of documents share. A subclass checks one reading (a SlideMap or a TypedDoc, which give
+    checked() and accepted) in run() -> Report, and draws the pages the model should look at in review_tiles(images, dpi)."""
     GARBLED = 0.03        # share of unreadable characters that marks a broken text layer
+    FIX = ''              # what to do about a page whose text layer cannot be used
+
+    def __init__(self, name, reading):
+        self.report = Report(name, reading.checked(), reading.accepted)
+
+    def run(self):
+        raise NotImplementedError
+
+    def review_tiles(self, images, dpi=72):
+        raise NotImplementedError
+
+    def sheets(self, images, folder, prefix, dpi, per_sheet):
+        """The review sheets folder/<prefix>_review_*.png."""
+        return write_sheets(self.review_tiles(images, dpi), folder, f'{prefix}_review', per_sheet)
+
+    def _text_layer(self, n, text):
+        """A text layer that is garbled (unreadable characters) or whose words run together."""
+        if not text:
+            return
+        broken = _garbled(text)
+        if broken >= 3 or broken / len(text) > self.GARBLED:
+            self.report.add('warn', n, 'garbled', f'the text layer has unreadable characters: {self.FIX}')
+        runs, words = _run_together(text)
+        if len(runs) >= RUN_TOGETHER and len(runs) > 0.02 * words:
+            self.report.add('warn', n, 'spacing', f'{len(runs)} runs of {LONG_RUN}+ letters without a space (e.g. {runs[0][:40]!r}): the words of '
+                            f'the text layer run together; {self.FIX}')
+
+    def _to_review(self, read_by_model, has_text):
+        """Pages to look at: every page the model read, and every page with an open warning or error that has text to compare."""
+        return sorted(set(read_by_model) | {n for n in self.report.open_pages() if has_text(n)})
+
+
+class SlideVerifier(Verifier):
+    """Checks that every slide was read properly. run() -> Report; review_tiles() -> the slides the model should look at."""
+    FIX = 'read the slide from its picture and use "force": true'
     PICTURE = 0.5         # share of the slide covered by images that marks a mostly-picture slide
     BACKGROUND = 0.85     # a picture covering more of the slide is its background (a template's watermark), not content
     OUTSIDE = 0.15        # share of a read slide's ink outside every line box that suggests missing text or figures
     OUTSIDE_DRAWN = 0.5   # the same when the reading describes a diagram
 
     def __init__(self, smap):
+        super().__init__('slides', smap)
         self.smap = smap
-        self.report = Report('slides', smap.checked(), smap.accepted)
         self.outside = {}                                # page -> box (fractions) of ink outside every line box
 
     def run(self):
@@ -581,19 +635,17 @@ class SlideVerifier:
             if (round(p['w']), round(p['h'])) != common:
                 rep.add('warn', n, 'odd-size', f'page size {p["w"]:g}x{p["h"]:g} differs from the deck ({common[0]}x{common[1]})')
             if p['source'] == 'text' and p['lines']:
-                self._text_layer(p)
+                self._text_layer(n, '\n'.join(l['text'] for l in p['lines']))
+                self._pictured(p)
         with PageImages(smap.pdf) as images:
             for p in smap.pages:
                 if p['source'] == 'model':
                     self._reading(p, images)
         return rep
 
-    def _text_layer(self, p):
-        n, text = p['page'], '\n'.join(l['text'] for l in p['lines'])
-        broken = _garbled(text)
-        if text and (broken >= 3 or broken / len(text) > self.GARBLED):
-            self.report.add('warn', n, 'garbled', 'the text layer has unreadable characters: read the slide from its picture and use "force": true')
-        area = p['w'] * p['h']
+    def _pictured(self, p):
+        """A slide that is mostly a picture, with little text: what it shows needs a description."""
+        n, area = p['page'], p['w'] * p['h']
         pictured = sum(a for a in ((i['x1'] - i['x0']) * (i['bottom'] - i['top']) for i in p['images']) if a < self.BACKGROUND * area) / area
         if pictured >= self.PICTURE and len(p['lines']) <= 3 and not (p['read'] and p['read']['diagram']):
             self.report.add('warn', n, 'mostly-picture', 'mostly a picture with little text: if it shows a diagram, table or formula, describe it in "diagram" or "note"')
@@ -645,7 +697,7 @@ class SlideVerifier:
     def review_tiles(self, images, dpi=72):
         """[(page, image)] for every slide the model read and every slide with a warning: red numbered boxes are the reading's lines,
         a blue box is ink no line covers."""
-        pages = sorted({p['page'] for p in self.smap.pages if p['source'] == 'model'} | {n for n in self.report.open_pages() if self.smap.page(n)['lines']})
+        pages = self._to_review([p['page'] for p in self.smap.pages if p['source'] == 'model'], lambda n: self.smap.page(n)['lines'])
         tiles = []
         for n in pages:
             p, img = self.smap.page(n), images.render(n, dpi)
@@ -657,7 +709,7 @@ class SlideVerifier:
             if n in self.outside:
                 x0, t, x1, b = self.outside[n]
                 draw.rectangle((x0 * img.width, t * img.height, x1 * img.width, b * img.height), outline='#0050C8', width=3)
-            tiles.append((n, labelled(img, f'p.{n}')))
+            tiles.append((n, captioned(img, f'p.{n}')))
         return tiles
 
 
@@ -778,6 +830,7 @@ class TypedDoc:
     MIN_CHARS = 40        # a page with less text has no usable text layer, unless it is not a picture (_short_but_whole)
     BLANK = 0.0005        # a page with less ink (share of pixels) is blank. Kept low: a short handwritten key (six lines is
                           # about 0.35 %) must never pass as blank, while reading a blank page costs only one look
+    ALLOWED = {'text', 'figures', 'force', 'checked'}       # fields of a reading
 
     def __init__(self, pdf_path, work_dir):
         self.pdf, self.id = os.path.abspath(pdf_path), doc_id(pdf_path)
@@ -820,45 +873,34 @@ class TypedDoc:
 
     @staticmethod
     def _layer_text(page):
+        tolerance = _x_tolerance(page.chars)
+        kw = {'x_tolerance': tolerance} if tolerance else {}
         try:
-            text = page.extract_text(layout=True) or ''
+            text = page.extract_text(layout=True, **kw) or ''
         except Exception:                                # layout mode fails on some pages: plain text instead
-            text = page.extract_text() or ''
+            text = page.extract_text(**kw) or ''
         text = _symbol_decoded(text, page.chars)
         text = textwrap.dedent('\n'.join(l.rstrip() for l in text.splitlines()))
         return re.sub(r'\n{3,}', '\n\n', text).strip('\n')
 
     def merge(self, reads):
-        """Merge <id>_reads.json (format: references/readings.md)."""
-        where = f'{self.id}_reads.json'
-        if not isinstance(reads, dict):
-            raise UserError(f'{where} must be an object: {{"<page number>": {{"text": ..., "checked": true}}, "accept": {{...}}}}')
-        self.accepted = _accepted(reads, where)
+        """Merge <id>_reads.json (format: references/readings.md). Returns notes for the user; raises UserError for a malformed reading.
+        A page with a text layer keeps its text unless "force" is true."""
+        self.accepted, entries = _readings(reads, f'{self.id}_reads.json', 'page', len(self.pages), self.ALLOWED)
         notes = []
-        for key, r in reads.items():
-            if key == 'accept':
-                continue
-            if not key.isdigit() or not 1 <= int(key) <= len(self.pages):
-                raise UserError(f'{where}: {key!r} is not a page number of this file (1-{len(self.pages)})')
-            if not isinstance(r, dict):
-                raise UserError(f'{where}, page {key}: a reading is an object {{"text": ..., "checked": true}}; got {r!r}')
-            for f in ('force', 'checked'):
-                if f in r and not isinstance(r[f], bool):
-                    raise UserError(f'{where}, page {key}: "{f}" must be true or false, got {r[f]!r}')
-            if set(r) - {'text', 'figures', 'force', 'checked'}:
-                raise UserError(f'{where}, page {key}: unknown fields {sorted(set(r) - {"text", "figures", "force", "checked"})}; allowed: text, figures, force, checked')
+        for n, r, bad in entries:
             figures = r.get('figures', [])
             if not (isinstance(figures, list) and all(isinstance(f, str) and f.strip() for f in figures)):
-                raise UserError(f'{where}, page {key}: "figures" must be a list of descriptions, one per figure: ["what it shows, with every label"]')
-            p = self.pages[int(key) - 1]
+                raise bad('"figures" must be a list of descriptions, one per figure: ["what it shows, with every label"]')
+            p = self.pages[n - 1]
             p['checked'] = bool(r.get('checked'))
             p['figures'] = [f.strip() for f in figures]
             if 'text' not in r:
                 continue
             if not isinstance(r['text'], str) or not r['text'].strip():
-                raise UserError(f'{where}, page {key}: "text" must be the typed page')
+                raise bad('"text" must be the typed page')
             if p['source'] == 'text' and not r.get('force'):
-                notes.append(f'{self.id} page {key} has a text layer: its text stays as read from the PDF (use "force": true to replace it)')
+                notes.append(f'{self.id} page {n} has a text layer: its text stays as read from the PDF (use "force": true to replace it)')
                 continue
             p['text'], p['source'] = r['text'].strip('\n'), 'model'
         return notes
@@ -881,7 +923,7 @@ class TypedDoc:
         """Hints for identifying the document; the model confirms them by reading it. File names can be meaningless."""
         text = self.text()
         first = next((p['text'] for p in self.pages if p['text']), '')
-        total = DocVerifier.TOTAL.findall(text)
+        total = DocVerifier.stated_total(self)
         return dict(
             heading=[l.strip() for l in first.splitlines() if l.strip()][:4],
             years=sorted({int(y) for y in re.findall(r'(?<![\d.])(?:19|20)\d\d(?![\d.])', text)}),       # not \b: '2024年' has no word boundary
@@ -889,7 +931,7 @@ class TypedDoc:
             course_codes=[c for c, _ in Counter(re.findall(r'\b[A-Z]{2,5}\s?[A-Z]?\s?\d{3,4}[A-Z]?\b', text)).most_common(3)],
             answer_words=sorted({(a or b).lower() for a, b in DocVerifier.ANSWER_WORDS.findall(text)}),
             questions=len(DocVerifier.QNUM_Q.findall(text)) or len(DocVerifier.QNUM_BARE.findall(text)),
-            stated_total=float(total[0]) if total else None)
+            stated_total=total[0] if total else None)
 
     def write(self):
         save_json(os.path.join(self.folder, f'{self.id}.json'), dict(id=self.id, pdf=self.pdf, hash=file_hash(self.pdf), complete=not self.pending(), profile=self.profile(),
@@ -899,22 +941,25 @@ class TypedDoc:
 
 # ---------------------------------------------------------------------------------------------------- 7. DocVerifier
 
-class DocVerifier:
+class DocVerifier(Verifier):
     """Checks that a document was typed completely and plausibly. run() -> Report; review_tiles() -> each page beside its typed text."""
-    QNUM_Q = re.compile(r'^\s*Q(?:uestion)?\s*\.?\s*(\d{1,3})\b', re.I | re.M)
+    FIX = 'type the page from its picture and use "force": true'
+    QNUM_Q = re.compile(r'^\s*(?:(?i:question)|Q)\s*\.?\s*(\d{1,3})\b', re.M)    # a capital Q: "q0 is the initial state" is a state
     QNUM_BARE = re.compile(r'^\s*(\d{1,3})\s*[.)]\s+\S', re.M)
     UNIT = r'(?:marks?|m|points?|pts?|分|点)'
-    MARKS = re.compile(r'\[\s*(\d+(?:\.\d+)?)\s*' + UNIT + r'?\s*\]|[(（]\s*(\d+(?:\.\d+)?)\s*' + UNIT + r'\s*[)）]', re.I)
-    TOTAL = re.compile(r'(?:max(?:imum)?\.?\s*marks|\btotal(?:\s*(?:marks|points|score))?|full\s*marks|bar[èe]me|满分|总分|満点)'
-                       r'\s*[:=\-：]?\s*(\d+(?:\.\d+)?)', re.I)
+    MARKS = re.compile(r'\[\s*(\d+(?:\.\d+)?)\s*' + UNIT + r'?\s*\]|[(（]\s*(\d+(?:\.\d+)?)\s*' + UNIT + r'\s*[)）]'
+                       r'|\[[^]\n=]{1,30}=\s*(\d+(?:\.\d+)?)\s*' + UNIT + r'?\s*\]', re.I)     # [6], (6 marks), [3M+3M = 6M]
+    TOTAL = re.compile(r'(?:\bM\.?\s?M\b\.?|(?i:\bmax(?:imum)?\.?\s*marks|\bfull\s*marks|\btotal\s*(?:marks|points|score)|\bbar[èe]me)|满分|总分|満点)'
+                       r'\s*[:=\-：]?\s*(\d+(?:\.\d+)?)')        # MM: 57, M.M. 40, Max. Marks 60, Full Marks, Total Marks; never a bare [50]
+    HEADER_LINES = 12     # a stated total is read from the first lines of a page: the paper's header
     ANSWER_WORDS = re.compile(r'\b(answer key|answers?|solutions?|marking scheme|marking key|scheme of evaluation|corrig[ée]s?|r[ée]ponses?|'
                               r'soluci[oó]n(?:es)?|respuestas?|l[öo]sungen?)\b|(参考答案|答案|解答|解答例)', re.I)
     SPARSE = 0.3          # typed characters per unit of ink below this share of the document's median suggests skipped text
     SIMILAR = 0.85        # least similarity between a forced reading and the text layer it replaced
 
     def __init__(self, doc):
+        super().__init__(doc.id, doc)
         self.doc = doc
-        self.report = Report(doc.id, doc.checked(), doc.accepted)
 
     def run(self):
         for p in self.doc.pages:
@@ -928,19 +973,18 @@ class DocVerifier:
             if p['source'] == 'text' and p['figure'] and not p['figures']:
                 self.report.add('warn', n, 'figure', 'the page has a picture or a drawing that its text layer does not hold (a diagram, a graph, an answer '
                                 'written as an image): describe each in "figures" with every label, or set "checked": true if it is only decoration')
-            self._text(p)
+            self._text_layer(n, p['text'])
+            self._typed(p)
         self._density()
         self._questions()
         self._marks()
         return self.report
 
-    def _text(self, p):
+    def _typed(self, p):
+        """Words typed as [?], and a forced reading that differs much from the text layer it replaced."""
         n, text = p['page'], p['text']
         if not text:
             return
-        broken = _garbled(text)
-        if broken >= 3 or broken / len(text) > 0.03:
-            self.report.add('warn', n, 'garbled', 'the text layer has unreadable characters: type the page from its picture and use "force": true')
         if text.count('[?]'):
             self.report.add('warn', n, 'unreadable', f"{text.count('[?]')} word(s) typed as [?]: look at the picture again")
         if p['source'] == 'model' and len(p['layer'].strip()) >= TypedDoc.MIN_CHARS:
@@ -986,19 +1030,34 @@ class DocVerifier:
             if gaps:
                 self.report.add('warn', None, 'q-gap', f'question number(s) {gaps} are missing between {r[0]} and {r[-1]}')
 
+    @classmethod
+    def stated_total(cls, doc):
+        """(total, how it was found) from the headers of the pages, or None. A header repeated on later pages counts once; a file
+        that holds several papers (MM: 56, then MM: 24) states their sum."""
+        found = []
+        for p in doc.pages:
+            head = '\n'.join([l for l in doc.typed(p).splitlines() if l.strip()][:cls.HEADER_LINES])
+            m = cls.TOTAL.search(head)
+            if m and (not found or float(m.group(1)) != found[-1]):
+                found.append(float(m.group(1)))
+        return (sum(found), ' + '.join(f'{x:g}' for x in found)) if found else None
+
     def _marks(self):
-        text = self.doc.text()
-        marks = [float(a or b) for a, b in self.MARKS.findall(text)]
-        totals = sorted({float(x) for x in self.TOTAL.findall(text)})
-        if marks and len(totals) == 1 and abs(sum(marks) - totals[0]) > 0.01:
-            self.report.add('warn', None, 'marks-total', f'the marks printed next to questions add up to {sum(marks):g}, but the document states {totals[0]:g}: a mark missed, counted twice, or a page missing (or a choice of questions)')
+        marks = [float(next(x for x in m if x)) for m in self.MARKS.findall(self.doc.text())]
+        total = self.stated_total(self.doc)
+        states = f'the document states {total[1]}' + (f' = {total[0]:g} (more than one paper)' if '+' in total[1] else '') if total else ''
+        if marks and total and abs(sum(marks) - total[0]) > 0.01:
+            self.report.add('warn', None, 'marks-total', f'the marks printed next to questions add up to {sum(marks):g}, but {states}: a mark missed, '
+                            'written in a form not recognised, counted twice, or a page missing (or a choice of questions)')
         elif marks:
-            self.report.add('info', None, 'marks', f'{len(marks)} marks found, adding up to {sum(marks):g}' + (f' (the document states {totals[0]:g})' if totals else ''))
+            self.report.add('info', None, 'marks', f'{len(marks)} marks found, adding up to {sum(marks):g}' + (f' ({states})' if total else ''))
+        elif total:
+            self.report.add('info', None, 'marks', f'no marks printed next to questions; {states}')
 
     def review_tiles(self, images, dpi=72):
         """[(page, image)]: each page the model typed or that has a warning, the original left and the typed text right."""
-        pages = sorted({p['page'] for p in self.doc.pages if p['source'] == 'model'} | {n for n in self.report.open_pages() if self.doc.pages[n - 1]['text']})
-        return [(n, labelled(self._beside(images.render(n, dpi), self.doc.pages[n - 1]['text']), f'p.{n}')) for n in pages]
+        pages = self._to_review([p['page'] for p in self.doc.pages if p['source'] == 'model'], lambda n: self.doc.pages[n - 1]['text'])
+        return [(n, captioned(self._beside(images.render(n, dpi), self.doc.pages[n - 1]['text']), f'p.{n}')) for n in pages]
 
     @staticmethod
     def _beside(img, text):
@@ -1023,9 +1082,16 @@ class DocVerifier:
 
 # ---------------------------------------------------------------------------------------------------- 8. command line
 
-def _print_sheets(made, what):
-    for path, group in made:
-        print(f"  {path}: {what} {', '.join(map(str, group))}")
+def _sheets(pdf, to_read, caption, verifier, folder, prefix, what, a, review_per_sheet):
+    """Contact sheets of the pages to read (<prefix>_read_*.png) and review sheets (<prefix>_review_*.png), each listed as it is
+    written. Returns the read sheets."""
+    with PageImages(pdf) as images:
+        made_read = write_sheets([(n, captioned(images.render(n, a.dpi), f'{caption}p.{n}')) for n in to_read], folder, f'{prefix}_read', a.per_sheet)
+        made_review = verifier.sheets(images, folder, prefix, a.dpi, review_per_sheet)
+    for made, label in ((made_read, what), (made_review, f'review of {what}')):
+        for path, group in made:
+            print(f"  {path}: {label} {', '.join(map(str, group))}")
+    return made_read
 
 
 def _pages(spec, n, what):
@@ -1078,11 +1144,7 @@ def cmd_slides(a):
     report.show()
     folder, unread = os.path.join(a.work, 'sheets'), smap.unread()
     wanted = sorted(set(unread) | set(_pages(a.sheets, smap.n, '--sheets') if a.sheets else []))
-    with PageImages(smap.pdf) as images:
-        made_read = write_sheets([(n, labelled(images.render(n, a.dpi), f'p.{n}')) for n in wanted], folder, 'slides_read', a.per_sheet)
-        made_review = write_sheets(verifier.review_tiles(images, a.dpi), folder, 'slides_review', a.per_sheet)
-    _print_sheets(made_read, 'slides')
-    _print_sheets(made_review, 'review of slides')
+    _sheets(smap.pdf, wanted, '', verifier, folder, 'slides', 'slides', a, a.per_sheet)
     todo = []
     if unread:
         todo.append(f"{len(unread)} slide(s) to read: view the slides_read sheets, write {os.path.join(a.work, 'slide_reads.json')}, run again")
@@ -1109,12 +1171,7 @@ def cmd_docs(a):
         report = verifier.run()
         save_json(os.path.join(doc.folder, f'{doc.id}_verification.json'), report.as_dict())
         report.show()
-        folder = os.path.join(a.work, 'sheets')
-        with PageImages(doc.pdf) as images:
-            made_read = write_sheets([(n, labelled(images.render(n, a.dpi), f'{doc.id} p.{n}')) for n in doc.pending()], folder, f'{doc.id}_read', a.per_sheet)
-            made_review = write_sheets(verifier.review_tiles(images, a.dpi), folder, f'{doc.id}_review', 1)
-        _print_sheets(made_read, f'{doc.id} pages')
-        _print_sheets(made_review, f'review of {doc.id} pages')
+        made_read = _sheets(doc.pdf, doc.pending(), f'{doc.id} ', verifier, os.path.join(a.work, 'sheets'), doc.id, f'{doc.id} pages', a, 1)
         if made_read:
             todo.append(f'{doc.id}: {len(doc.pending())} page(s) to type: view the {doc.id}_read sheets, write {doc.reads_path}, run again')
         left = [f for f in report.findings if f.level in ('error', 'warn') and f.code != 'unread']
@@ -1126,29 +1183,33 @@ def cmd_docs(a):
 
 
 def main():
-    ap = argparse.ArgumentParser(description='Read documents once, verify the reading, keep typed versions (see the top of scan.py).')
-    sub = ap.add_subparsers(dest='cmd', required=True)
-    shared = argparse.ArgumentParser(add_help=False)
-    shared.add_argument('--per-sheet', type=int, choices=sorted(LAYOUT), default=2, help='pages per contact sheet (4 is enough for titles, 1 for small print)')
-    shared.add_argument('--dpi', type=int, default=72, help='resolution of the sheets (100-130 for handwriting)')
-    shared.add_argument('--strict', action='store_true', help='exit with status 1 unless everything is clean')
-    s = sub.add_parser('slides', parents=[shared], help='the slide map of a lecture deck')
-    s.add_argument('pdf')
-    s.add_argument('work')
-    s.add_argument('--sheets', help='also contact sheets of these slides (3,7,9), e.g. slides with text whose pictures you want to describe')
-    s.add_argument('--style', help='print the look measured from these slides (50,62)')
-    group = s.add_mutually_exclusive_group()
+    parser = argparse.ArgumentParser(description='Read documents once, verify the reading, keep typed versions (see the top of scan.py).')
+    subcommands = parser.add_subparsers(dest='cmd', required=True)
+    # Shared options inherited by both subcommands.
+    shared_parser = argparse.ArgumentParser(add_help=False)
+    shared_parser.add_argument('--per-sheet', type=int, choices=sorted(LAYOUT), default=2, help='pages per contact sheet (4 is enough for titles, 1 for small print)')
+    shared_parser.add_argument('--dpi', type=int, default=72, help='resolution of the sheets (100-130 for handwriting)')
+    shared_parser.add_argument('--strict', action='store_true', help='exit with status 1 unless everything is clean')
+    # Define the available subcommands.
+    # slides: a lecture PDF, a work folder, and slide-specific options.
+    slides_parser = subcommands.add_parser('slides', parents=[shared_parser], help='the slide map of a lecture deck')
+    slides_parser.add_argument('pdf')
+    slides_parser.add_argument('work')
+    slides_parser.add_argument('--sheets', help='also contact sheets of these slides (3,7,9), e.g. slides with text whose pictures you want to describe')
+    slides_parser.add_argument('--style', help='print the look measured from these slides (50,62)')
+    group = slides_parser.add_mutually_exclusive_group()
     group.add_argument('--check', action='store_true', help='the user says the bookmarks are the chapters: check they point at existing slides, in order')
     group.add_argument('--chapters', action='store_true', help='the user says the bookmarks are wrong: propose chapters -> WORK/chapters.json')
-    s.add_argument('--suggest', help='slides most likely to teach this question text')
-    s.set_defaults(run=cmd_slides)
-    d = sub.add_parser('docs', parents=[shared], help='typed versions of the documents that hold questions or answers')
-    d.add_argument('work')
-    d.add_argument('pdfs', nargs='+')
-    d.set_defaults(run=cmd_docs)
-    a = ap.parse_args()
-    os.makedirs(a.work, exist_ok=True)
-    a.run(a)
+    slides_parser.add_argument('--suggest', help='slides most likely to teach this question text')
+    slides_parser.set_defaults(run=cmd_slides)
+    docs_parser = subcommands.add_parser('docs', parents=[shared_parser], help='typed versions of the documents that hold questions or answers')
+    docs_parser.add_argument('work')
+    docs_parser.add_argument('pdfs', nargs='+')
+    docs_parser.set_defaults(run=cmd_docs)
+    # Parse the command line: select slides or docs, or report an error.
+    args = parser.parse_args()
+    os.makedirs(args.work, exist_ok=True)
+    args.run(args)
 
 
 if __name__ == '__main__':

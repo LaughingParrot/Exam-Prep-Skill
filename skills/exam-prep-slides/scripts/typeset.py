@@ -12,13 +12,14 @@ Equations
   Text between $...$ is LaTeX, typeset with matplotlib's mathtext (a LaTeX subset; no TeX install). \$ is a literal dollar sign.
   Each equation is drawn once as a transparent PNG in a content-addressed cache and reused.
 
-Public: styled, family_of, width, draw, markup, tallest, rise, MISSING, UNSHAPED.
+Public: styled, family_of, style_of, width, draw, markup, literal, rise, depth, MISSING, UNSHAPED.
 """
 import hashlib
 import importlib.util
 import os
 import re
 import tempfile
+from collections import Counter
 
 from reportlab.lib.fonts import addMapping
 from reportlab.pdfbase import pdfmetrics
@@ -76,7 +77,7 @@ def _register():
     for fam, faces in STANDARD.items():
         for suffix, face in zip(STYLES, faces):
             pdfmetrics.registerFont(pdfmetrics.Font(fam + suffix, face, 'WinAnsiEncoding'))
-        for (bold, italic), suffix in zip(((0, 0), (1, 0), (0, 1), (1, 1)), ('', '-B', '-I', '-BI')):
+        for (bold, italic), suffix in zip(((0, 0), (1, 0), (0, 1), (1, 1)), STYLES):
             addMapping(fam, bold, italic, fam + suffix)
     _one_style(DINGBATS)
 
@@ -193,6 +194,15 @@ def family_of(pdf_font_name):
     else:
         fam = 'Sans'
     return fam, ('bold' in n or 'black' in n or 'heavy' in n), ('italic' in n or 'oblique' in n)
+
+
+def style_of(lines):
+    """(font, size, colour) of most of the text in lines (dicts with font, size, color and text, as in the slide map): counted by
+    characters, so short lines (bullets, labels) do not outvote it. None when there are no lines."""
+    count = Counter()
+    for l in lines:
+        count[(l['font'], l['size'], l['color'])] += len(l['text'])
+    return count.most_common(1)[0][0] if count else None
 
 
 # ---------------------------------------------------------------------------------------------------- equations
@@ -363,9 +373,14 @@ def markup(text, size, color='#000000', max_width=None):
     return ''.join(out)
 
 
-def tallest(text, size, max_width=None):
-    """Height of the tallest equation in text (0 if none): a paragraph needs at least this line height."""
-    return max((_fitted(p, size, max_width=max_width)[2] for m, p in _pieces(text) if m), default=0)
+def literal(text):
+    """Text to be shown exactly as typed where mini-markup and equations are read: its &, < and $ are escaped."""
+    return text.replace('&', '&amp;').replace('<', '&lt;').replace('$', '\\$')
+
+
+def depth(text, size, max_width=None):
+    """How far the deepest equation in text hangs below the baseline (0 if none)."""
+    return max((_fitted(p, size, max_width=max_width)[3] for m, p in _pieces(text) if m), default=0)
 
 
 def rise(text, size, max_width=None):
