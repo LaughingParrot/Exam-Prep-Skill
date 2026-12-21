@@ -1,0 +1,77 @@
+{
+ "built": "2026-12-21 15:26:46",
+ "inputs": {
+  "config": {
+   "path": "config.py",
+   "sha256_16": "903378f38d993810"
+  },
+  "slides": {
+   "path": "slides.pdf",
+   "sha256_16": "10783031c373190d"
+  },
+  "source final24": {
+   "path": "final_2024.pdf",
+   "sha256_16": "0186eb0d6a0b5a22"
+  },
+  "answers final24": {
+   "path": "final_2024_solutions.pdf",
+   "sha256_16": "fb9d940b2c897d4e"
+  },
+  "source mid23": {
+   "path": "midterm_2023.pdf",
+   "sha256_16": "72d624a259b4f305"
+  },
+  "answers mid23": {
+   "path": "midterm_2023_key.pdf",
+   "sha256_16": "19a5ab6bfe74891a"
+  },
+  "source tut3": {
+   "path": "tutorial_sheet_3.pdf",
+   "sha256_16": "f05d3013b811e5c4"
+  },
+  "source ex56": {
+   "path": "scan_0042.pdf",
+   "sha256_16": "c06912368b09838a"
+  },
+  "typed\\midterm_2023_key_reads.json": {
+   "path": "work\\typed\\midterm_2023_key_reads.json",
+   "sha256_16": "a9882306973b33a4"
+  },
+  "typed\\scan_0042_reads.json": {
+   "path": "work\\typed\\scan_0042_reads.json",
+   "sha256_16": "89abc1a8f68cf612"
+  }
+ },
+ "products": {
+  "Calculus I study slides.pdf": "a73469e9ec24b8da",
+  "Calculus I question index.xlsx": "5e94ee85e11f26ad"
+ },
+ "counts": {
+  "slides": 11,
+  "solve_pages": 25,
+  "idea_slides": 1,
+  "total_pages": 38,
+  "notes_placed": 1,
+  "KEY": 7,
+  "SKIM": 0,
+  "SKIP": 4
+ },
+ "report": {
+  "name": "build",
+  "clean": true,
+  "findings": [
+   {
+    "level": "info",
+    "page": 4,
+    "code": "idea",
+    "message": "note not placed (an idea slide was asked for): IDEA slide inserted (config.py:82)"
+   },
+   {
+    "level": "info",
+    "page": 7,
+    "code": "note",
+    "message": "note placed (config.py:81)"
+   }
+  ]
+ }
+}

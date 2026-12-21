@@ -1,0 +1,36 @@
+{
+ "built": "2026-12-21 15:26:30",
+ "inputs": {
+  "config": {
+   "path": "config.py",
+   "sha256_16": "2e80aad30c19292e"
+  },
+  "slides": {
+   "path": "slides.pdf",
+   "sha256_16": "c8e2d6ace3301571"
+  },
+  "source qizhong24": {
+   "path": "shiti_2024.pdf",
+   "sha256_16": "079a0cfcd9eebb59"
+  }
+ },
+ "products": {
+  "勾股定理 复习讲义.pdf": "ea05aeee3f411029",
+  "勾股定理 题目索引.xlsx": "1ec69f2e4627e957"
+ },
+ "counts": {
+  "slides": 5,
+  "solve_pages": 9,
+  "idea_slides": 0,
+  "total_pages": 15,
+  "notes_placed": 0,
+  "KEY": 4,
+  "SKIM": 1,
+  "SKIP": 0
+ },
+ "report": {
+  "name": "build",
+  "clean": true,
+  "findings": []
+ }
+}

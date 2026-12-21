@@ -55,11 +55,20 @@ config.py ──plan.load──► Plan ──resolve(SlideMap)──► chapter
   - Every command ends with `base.status`.
 - **No subject knowledge in code.** Subject-specific content belongs in config.py and `checks.py`, never in the scripts.
 
+## How a look is measured (`render.from_map`)
+- Each part of a look comes from the anchor slide when the anchor has it, otherwise from the nearest slide that does (`_nearest`).
+- Fonts and colours come only from slides read from their text layer (`_measured`). A slide the model read has no measured style, so it is used only when no slide has a text layer.
+- The body style and margins come from running text (`_prose`): lines below the title, above the footer and outside tables, preferring a slide with bullets. A centred table or diagram labels would otherwise give a narrow column or a small size. Styles are counted by characters, so a one-character bullet line never sets the body colour.
+- Bands and logos of a picture slide come from the nearest measured slide.
+- The legend after slide 1 takes the look of the first anchor, because slide 1 is usually a cover.
+- On extraction (`scan.read_slide`), a bullet drawn apart from its text (`_join_bullets`) is joined to the line beside it.
+
 ## Extending
 - **A new element** (for example a chart or a chemical structure):
   - Subclass `render.El` with `height(s, w)` and `draw(s, x, y, w)`, plus `split(s, w, room)` if it can continue on the next slide.
   - Use `typeset.draw` and `typeset.width` for one-line text and `render.P` for paragraphs. They give the same mini-markup, equations and font fallback everywhere.
   - Validate the arguments in `__init__` and raise `UserError`: the error then cites the config.py line.
+  - A problem that shows only at drawing time (sizes, overlaps, as in `Diagram._fits`) raises `UserError` in `draw`: `build.py --check` rehearses every page, so it is reported with the config.py line before a build.
   - Export it from `plan.__all__`, and document it in `references/content.md`.
 - **A new check on a reading:** add a method to `SlideVerifier` or `DocVerifier` that calls `report.add(level, page, code, message)`, and document the code in `references/readings.md`.
 - **A new check on the build:** add it to `build.verify`. Use `error` only when publishing the PDF would break a rule in SKILL.md.

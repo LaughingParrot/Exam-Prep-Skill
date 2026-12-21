@@ -141,10 +141,12 @@ Keep a task list; this is long work. Every command ends with `STATUS: CLEAN` or 
     - every doubt: unsure identifications and pairings, assumed dates or weights, answers that look wrong, unreadable marks, and remaining warnings.
 
 ## Pitfalls
-- A `Diagram`'s `h` must contain every node, or the next element overlaps it.
+- A `Diagram`'s nodes must lie inside its area and clear of one another. `--check` names the node that overlaps or sticks out: move it, put its text on two lines with `\n`, or raise `h`.
 - An answer key can count from a different starting point than the question asks, or mislabel sub-parts. Keep the key's text, and say so in a note.
 - An answer whose working stops early: complete it with `AI(...)` lines (`by='key+ai'`).
 - A paper that offers a choice ("answer any four") states a total smaller than the sum of its marks. Then `total=` and the marks-total warning disagree: give the reason in the final reply.
 - If the build warns `glyphs` (no font on the machine can draw a character), write the character in LaTeX or use another one.
 - If the build warns `shaping`, Arabic, Hebrew, Indic or Thai text is drawn as separate letters, left to right. Write those words in transliteration, or tell the person which slides show them.
-- A deck whose bullets are drawn with a symbol font extracts each bullet as an unreadable character. Unreadable characters at the start of a line count as bullets, not as garbled text.
+- A deck whose bullets are drawn with a symbol font (Wingdings, Symbol, ZapfDingbats) extracts each bullet as an unreadable character, often as a line of its own. Unreadable characters at the start of a line count as bullets, not as garbled text, and a lone bullet is joined to the text beside it.
+- Labels that sit side by side on one row (diagram boxes, table-like layouts) are extracted as one text line. To point a note at one of them, give `annotate` a box `(x0, top, x1, bottom)`, not a text.
+- A section slide with a photograph behind its text passes the photograph on to the solve pages that follow it. Register the deck's ordinary look and assign it with `look()` (`references/content.md`).

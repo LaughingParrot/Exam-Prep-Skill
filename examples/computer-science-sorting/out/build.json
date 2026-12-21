@@ -1,0 +1,40 @@
+{
+ "built": "2026-12-21 15:25:30",
+ "inputs": {
+  "config": {
+   "path": "config.py",
+   "sha256_16": "78b4cb179b908059"
+  },
+  "slides": {
+   "path": "slides.pdf",
+   "sha256_16": "40214fd196b10066"
+  },
+  "source mid24": {
+   "path": "cs_midsem_2024.pdf",
+   "sha256_16": "98cfe632bc5d4be1"
+  },
+  "answers mid24": {
+   "path": "cs_midsem_2024_solutions.pdf",
+   "sha256_16": "c643be3dd30edef9"
+  }
+ },
+ "products": {
+  "Sorting study slides.pdf": "72cebea269b3c6d4",
+  "Sorting question index.xlsx": "0091b33fb27ca1c1"
+ },
+ "counts": {
+  "slides": 7,
+  "solve_pages": 11,
+  "idea_slides": 0,
+  "total_pages": 19,
+  "notes_placed": 0,
+  "KEY": 4,
+  "SKIM": 1,
+  "SKIP": 2
+ },
+ "report": {
+  "name": "build",
+  "clean": true,
+  "findings": []
+ }
+}

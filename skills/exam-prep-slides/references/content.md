@@ -11,7 +11,7 @@ Questions (`q=`) and answers (`a=`) are lists of elements. Each element is drawn
 | `N(text)` | A short ▸ side note in a pale orange box: a missing step, a reason, or a slip in the key. Never a replacement for the key's answer. |
 | `AI(text)` | A line completed by AI (ends with *). Use it only with `by='key+ai'`. |
 | `Table(rows, size=14, header=1, spans=None, fills=None, colw=None, boldrows=(), firstcol_bold=False, title=None)` | Any grid, in the deck's table style. `spans={(row, col): (n_rows, n_cols)}` merges cells. `''` or `None` cells stay blank. `fills={(row, col): '#hex'}` shades a cell, `(row, -1)` a whole row. A cell that starts with `!` is red. |
-| `Diagram(nodes, edges, h=200, size=11, title=None)` | Boxes and arrows: flowcharts, trees, graphs, timelines, cycles, organisation charts. `nodes={'id': dict(at=(x, y), text='...', shape='box'\|'round'\|'circle'\|'diamond'\|'ellipse'\|'none')}`, with x and y from 0 to 1 across and down. `edges=[('a', 'b', 'label'), ...]` or `dict(a=, b=, label=, dashed=True)`. `h` must contain every node. |
+| `Diagram(nodes, edges, h=200, size=11, title=None)` | Boxes and arrows: flowcharts, trees, graphs, timelines, cycles, organisation charts. `nodes={'id': dict(at=(x, y), text='...', shape='box'\|'round'\|'circle'\|'diamond'\|'ellipse'\|'none')}`, with x and y from 0 to 1 across and down. `edges=[('a', 'b', 'label'), ...]` or `dict(a=, b=, label=, dashed=True)`. `\n` breaks a node's text into lines. Nodes sit on the slide's background, outlined in the deck's accent; `fill=` and `color=` override that. Every node must lie inside the area (width × `h`) and clear of the others. |
 | `Code(text, size=13, cols=1)` | Monospaced lines: program code, pseudocode, step-by-step traces, ledgers, journal entries. A line that starts with `**` is bold. |
 | `Columns(left, right, split=0.5)` | Two columns of elements side by side. |
 | `Gap(h)` | Vertical space. |
@@ -19,7 +19,7 @@ Questions (`q=`) and answers (`a=`) are lists of elements. Each element is drawn
 
 Text takes mini-markup: `<b>`, `<i>`, `<super>`, `<sub>`, also in table cells, diagram labels and titles. Close every tag, in order. Write a literal `<` as `&lt;` and `&` as `&amp;`. `Code` is the exception: it shows its text exactly as typed.
 
-A table row shorter than the others ends in blank cells. Spans, fills, `colw` and diagram nodes and edges must fit the grid or the diagram, or the config check names the line.
+A table row shorter than the others ends in blank cells. Spans, fills, `colw` and diagram nodes and edges must fit the grid or the diagram, and diagram nodes must not overlap, or the config check names the line.
 
 ## Writing for any subject
 Keep the source's structure (SKILL.md R7). Then pick the elements that match the kind of question:

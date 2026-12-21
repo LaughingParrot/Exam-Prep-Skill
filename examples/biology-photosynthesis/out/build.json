@@ -1,0 +1,51 @@
+{
+ "built": "2026-12-21 15:25:23",
+ "inputs": {
+  "config": {
+   "path": "config.py",
+   "sha256_16": "282f5de9f8ebf695"
+  },
+  "slides": {
+   "path": "slides.pdf",
+   "sha256_16": "d963e24944534703"
+  },
+  "source quiz24": {
+   "path": "bio_quiz_2024.pdf",
+   "sha256_16": "08576b03f371ee73"
+  },
+  "answers quiz24": {
+   "path": "bio_quiz_2024_answers.pdf",
+   "sha256_16": "a47ce22a7842c46e"
+  },
+  "slide_reads.json": {
+   "path": "work\\slide_reads.json",
+   "sha256_16": "a5894fb253bf7a3a"
+  }
+ },
+ "products": {
+  "Photosynthesis study slides.pdf": "fe9dd353d3529834",
+  "Photosynthesis question index.xlsx": "60371ee47bbbf88c"
+ },
+ "counts": {
+  "slides": 7,
+  "solve_pages": 14,
+  "idea_slides": 0,
+  "total_pages": 22,
+  "notes_placed": 1,
+  "KEY": 2,
+  "SKIM": 4,
+  "SKIP": 1
+ },
+ "report": {
+  "name": "build",
+  "clean": true,
+  "findings": [
+   {
+    "level": "info",
+    "page": 5,
+    "code": "note",
+    "message": "note placed (config.py:54)"
+   }
+  ]
+ }
+}

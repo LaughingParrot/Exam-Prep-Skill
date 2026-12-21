@@ -2,6 +2,10 @@ __pycache__/
 *.pyc
 .DS_Store
 dist/
-examples/stats-demo/demo_slides.pdf
-examples/stats-demo/out/_*.pdf
-examples/stats-demo/out/*.json
+
+# examples: work/ is a cache that scan.py rebuilds, except the model's readings, which are inputs
+examples/*/work/*
+!examples/*/work/slide_reads.json
+!examples/*/work/typed/
+examples/*/work/typed/*
+!examples/*/work/typed/*_reads.json

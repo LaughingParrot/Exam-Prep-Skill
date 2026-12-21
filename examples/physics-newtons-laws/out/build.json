@@ -1,0 +1,55 @@
+{
+ "built": "2026-12-21 15:26:21",
+ "inputs": {
+  "config": {
+   "path": "config.py",
+   "sha256_16": "565f20c3004fbb27"
+  },
+  "slides": {
+   "path": "slides.pdf",
+   "sha256_16": "84270012d3cb3cf0"
+  },
+  "source quiz25": {
+   "path": "quiz_2025.pdf",
+   "sha256_16": "67a3a954800123a7"
+  },
+  "answers quiz25": {
+   "path": "quiz_2025_answers.pdf",
+   "sha256_16": "521bb305546dc71a"
+  },
+  "source ps4": {
+   "path": "IMG_2211.pdf",
+   "sha256_16": "f497afa45bf93a88"
+  },
+  "typed\\IMG_2211_reads.json": {
+   "path": "work\\typed\\IMG_2211_reads.json",
+   "sha256_16": "99d11586287a3667"
+  }
+ },
+ "products": {
+  "Newtons laws study slides.pdf": "2b5d89988189899d",
+  "Newtons laws question index.xlsx": "6a20c16c7c2c37ef"
+ },
+ "counts": {
+  "slides": 8,
+  "solve_pages": 12,
+  "idea_slides": 0,
+  "total_pages": 21,
+  "notes_placed": 1,
+  "KEY": 5,
+  "SKIM": 2,
+  "SKIP": 1
+ },
+ "report": {
+  "name": "build",
+  "clean": true,
+  "findings": [
+   {
+    "level": "info",
+    "page": 7,
+    "code": "note",
+    "message": "note placed (config.py:54)"
+   }
+  ]
+ }
+}

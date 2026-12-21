@@ -13,6 +13,7 @@
 4. flow()      lays a list of elements over as many slides as needed.
 """
 import math
+from collections import Counter
 import os
 
 from reportlab.lib.colors import Color, HexColor, black
@@ -51,10 +52,10 @@ def _luminance(c):
     return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
 
 
-def readable(ink, ground):
-    """ink, or black or white if ink is hard to read on ground (contrast under 3:1)."""
+def readable(ink, ground, ratio=3):
+    """ink, or black or white if ink is hard to read on ground (contrast under ratio:1; small print needs 4.5)."""
     a, b = sorted((_luminance(ink), _luminance(ground)))
-    if (b + 0.05) / (a + 0.05) >= 3:
+    if (b + 0.05) / (a + 0.05) >= ratio:
         return ink
     return '#000000' if _luminance(ground) > 0.18 else '#FFFFFF'
 
@@ -224,34 +225,50 @@ def _table_style(smap, n):
     return style
 
 
+def _prose(q):
+    """A slide's running text: below its title, above its footer, outside its tables (a centred table would make a narrow column)."""
+    def in_table(l):
+        return any(t['x0'] - 2 <= l['x0'] and l['x1'] <= t['x1'] + 2 and t['top'] - 2 <= l['top'] and l['bottom'] <= t['bottom'] + 2 for t in q['tables'])
+    return [l for l in q['lines'] if l.get('role', 'body') not in ('title', 'header', 'footer') and (not q['title'] or l['top'] > q['title']['bottom'])
+            and l['top'] < q['h'] * 0.92 and not in_table(l)]
+
+
+def _measured(smap, n, test):
+    """The nearest slide passing test whose style was measured from its text layer; a slide the model read has no measured fonts or
+    colours, so it is used only when no slide has a text layer."""
+    return _nearest(smap, n, lambda q: q['source'] == 'text' and test(q)) or _nearest(smap, n, test)
+
+
 def from_map(smap, n, tmp):
     """Template copying slide n's look; anything slide n lacks comes from the nearest slide that has it. Crops go to tmp."""
     name = f'auto:{n}'
     if name in TEMPLATES:
         return name
     p = smap.page(n)
-    tsrc = p if p['title'] and p['title']['size'] else _nearest(smap, n, lambda q: q['title'] and q['title']['size'] and q['kind'] == 'content')
-    bsrc = p if p['body'] else _nearest(smap, n, lambda q: q['body'])
+    titled = lambda q: q['title'] and q['title']['size']
+    tsrc = _measured(smap, n, lambda q: titled(q) and (q is p or q['kind'] == 'content'))
+    bsrc = _measured(smap, n, lambda q: _prose(q) and q['bullets']) or _measured(smap, n, _prose)     # bulleted text, not diagram labels
     look = dict(page=(p['w'], p['h']))
     if tsrc:
         t = tsrc['title']
         look.update(tfont=t['font'], tbold=t['bold'], titalic=t['italic'], tsize=t['size'], tcolor=t['color'], talign=t['align'], ttop=t['top'], tx=t['x0'])
     if bsrc:
-        b = bsrc['body']
-        look.update(font=b['font'], size=b['size'], body=b['color'])
-        body_lines = [l for l in bsrc['lines'] if (not bsrc['title'] or l['top'] > bsrc['title']['bottom']) and l['top'] < bsrc['h'] * 0.92]
-        if body_lines:
-            left = min(l['x0'] for l in body_lines)
-            look.update(content_top=min(l['top'] for l in body_lines), margin_l=max(14, left - 4), margin_r=max(14, left - 4))
+        prose = _prose(bsrc)
+        weight = Counter()
+        for l in prose:
+            weight[(l['font'], l['size'], l['color'])] += len(l['text'])
+        font, size, colour = weight.most_common(1)[0][0]
+        left = min(l['x0'] for l in prose)
+        look.update(font=font, size=size, body=colour, content_top=min(l['top'] for l in prose), margin_l=max(14, left - 4), margin_r=max(14, left - 4))
     elif tsrc:
         look['content_top'] = tsrc['title']['bottom'] + p['h'] * 0.06
     for level, char, colour in ((0, 'bullet', 'bcolor'), (1, 'bullet2', 'b2color')):
-        src = _nearest(smap, n, lambda q: any(b['level'] == level for b in q['bullets']))
+        src = _measured(smap, n, lambda q: any(b['level'] == level for b in q['bullets']))
         if src:
             b = next(b for b in src['bullets'] if b['level'] == level)
             look.update({char: b['char'], colour: b['color'] or look.get('body', '#000000')})
     bg, bg_img = _background(smap.pdf, p, tmp)
-    rects, images = _decor(smap.pdf, p, tmp, bg)
+    rects, images = _decor(smap.pdf, p if p['source'] == 'text' else (_measured(smap, n, lambda q: True)), tmp, bg)   # a picture slide has no drawn bands
     accent = look.get('tcolor', '#1F3864')
     if accent in ('#000000', '#FFFFFF') and rects:
         accent = rects[0][4]
@@ -318,14 +335,14 @@ class Slide:
         # footer lines (sources), bottom-up, just above any bottom band copied from the deck; the footnote above them
         bottom = [top for _, top, _, _, _ in t['rects'] if top > H * 0.85] + [top for _, _, top, _, _ in t['images'] if top > H * 0.85]
         y = (H - min(bottom) + 3) if bottom else 8 * k
-        fs, room = FOOTER_SIZE * k, W - 60 * k
-        c.setFillColor(col(FOOTER_INK))
+        fs, room, ink = FOOTER_SIZE * k, W - 60 * k, readable(FOOTER_INK, self.ground, 4.5)
+        c.setFillColor(col(ink))
         for line in reversed(self.footer):
-            ts.draw(c, 30 * k, y, clip(line, 'Sans', fs, room), 'Sans', fs, FOOTER_INK)
+            ts.draw(c, 30 * k, y, clip(line, 'Sans', fs, room), 'Sans', fs, ink)
             y += fs * 1.3
         if self.footnote:
             y += 2 * k
-            ts.draw(c, 30 * k, y, clip(self.footnote, 'Sans-I', fs, room), 'Sans-I', fs, FOOTER_INK)
+            ts.draw(c, 30 * k, y, clip(self.footnote, 'Sans-I', fs, room), 'Sans-I', fs, ink)
             y += fs + 3 * k
             c.setStrokeColor(col('#9A9A9A'))
             c.setLineWidth(0.4)
@@ -431,6 +448,7 @@ class Code(El):
     cols > 1 flows the lines into columns."""
 
     AFTER = 8           # space below the box
+    PAD = 13            # box height beyond its lines: about equal room above the first line and below the last one's descenders
 
     def __init__(self, text, size=13, cols=1, box=True):
         self.lines = text.strip('\n').split('\n')
@@ -440,10 +458,10 @@ class Code(El):
         return self.size * 1.25
 
     def height(self, s, w):
-        return math.ceil(len(self.lines) / self.cols) * self._lead() + 10 + self.AFTER
+        return math.ceil(len(self.lines) / self.cols) * self._lead() + self.PAD + self.AFTER
 
     def split(self, s, w, room):
-        n = int((room - 10 - self.AFTER) / self._lead()) * self.cols
+        n = int((room - self.PAD - self.AFTER) / self._lead()) * self.cols
         if n < 3 * self.cols:
             return None
         return Code('\n'.join(self.lines[:n]), self.size, self.cols, self.box), Code('\n'.join(self.lines[n:]), self.size, self.cols, self.box)
@@ -454,7 +472,7 @@ class Code(El):
             c.setFillColor(col('#F7F7F7'))
             c.setStrokeColor(col('#D0D0D0'))
             c.setLineWidth(0.5)
-            c.rect(x, y - h + self.AFTER + 2, w, h - self.AFTER - 2, stroke=1, fill=1)
+            c.rect(x, y - h + self.AFTER, w, h - self.AFTER, stroke=1, fill=1)
         c.setFillColor(black)                            # the box is always light
         per = math.ceil(len(self.lines) / self.cols)
         for i, line in enumerate(self.lines):
@@ -471,6 +489,7 @@ class Table(El):
       colw      column widths (logical points)               boldrows rows in bold; firstcol_bold bold first column
       title     caption above the table                      a cell starting with ! is drawn in red (a key value or a slip)
     Font and colours follow the deck's own tables."""
+    AFTER = 14          # space below the grid: a following line of formulas rises above its text
 
     def __init__(self, rows, size=14, header=1, spans=None, fills=None, colw=None, boldrows=(), firstcol_bold=False, title=None, align='c', maxw=None, rowh=None):
         if not (isinstance(rows, (list, tuple)) and rows and all(isinstance(r, (list, tuple)) and r for r in rows)):
@@ -521,14 +540,18 @@ class Table(El):
         k = limit / sum(ws)
         return max(8, self.size * k), [x * k for x in ws]
 
+    def _cap(self, s, w):
+        """Room for the caption: its line, and a gap clear of its descenders above the grid."""
+        return self._layout(s, w)[0] + 11 if self.title else 0
+
     def _rh(self, s, w):
         return self.rowh or self._layout(s, w)[0] * 1.55
 
     def height(self, s, w):
-        return len(self.rows) * self._rh(s, w) + 8 + (18 if self.title else 0)
+        return len(self.rows) * self._rh(s, w) + self.AFTER + self._cap(s, w)
 
     def split(self, s, w, room):
-        n = int((room - 8 - (18 if self.title else 0)) / self._rh(s, w))
+        n = int((room - self.AFTER - self._cap(s, w)) / self._rh(s, w))
         while n > self.header + 1 and any(r < n < r + nr for (r, _), (nr, _) in self.spans.items()):
             n -= 1
         if n <= self.header + 1 or n >= len(self.rows):
@@ -551,8 +574,8 @@ class Table(El):
         if self.title:
             accent = readable(hexstr(s.t['accent']), s.ground)
             c.setFillColor(col(accent))
-            ts.draw(c, x0, y - fs - 2, self.title, s.font_for(bold=True), fs + 1, accent)
-            y -= 18
+            ts.draw(c, x0, y - fs - 1, self.title, s.font_for(bold=True), fs + 1, accent)
+            y -= self._cap(s, w)
         covered, lefts = self._covered(), [x0 + sum(ws[:i]) for i in range(len(ws))]
         for r, row in enumerate(self.rows):
             for i, v in enumerate(row):
@@ -630,7 +653,7 @@ class Diagram(El):
             self.edges.append(e)
 
     def height(self, s, w):
-        return self.h + 6 + (18 if self.title else 0)
+        return self.h + 6 + (self.size + 14 if self.title else 0)
 
     def _box(self, s, n, x, y, w):
         """(centre x, centre y, half width, half height, shape) of a node."""
@@ -644,6 +667,22 @@ class Diagram(El):
         if shape == 'circle':
             bw = bh = max(bw, bh)
         return cx, cy, bw / 2, bh / 2, shape
+
+    SLACK = 4           # points a box may pass the area's edge or touch another box
+
+    def _fits(self, boxes, x, y, w):
+        """Every box inside the diagram's area and clear of the others; build.py --check reports this with the config line."""
+        k = self.SLACK
+        for n, (cx, cy, hw, hh, _) in boxes.items():
+            if cx - hw < x - k or cx + hw > x + w + k or cy + hh > y + k or cy - hh < y - self.h - k:
+                raise UserError(f'Diagram: node {n!r} does not fit in the diagram ({w:.0f} x {self.h:.0f} pt): move it inward, shorten its text '
+                                f'(a line break is \\n), or raise h')
+        ids = list(boxes)
+        for i, a in enumerate(ids):
+            for b in ids[i + 1:]:
+                (ax, ay, aw, ah, _), (bx, by, bw, bh, _) = boxes[a], boxes[b]
+                if abs(ax - bx) < aw + bw - k and abs(ay - by) < ah + bh - k:
+                    raise UserError(f'Diagram: nodes {a!r} and {b!r} overlap: move them apart, or shorten their text (a line break is \\n)')
 
     @staticmethod
     def _edge_point(box, toward):
@@ -666,8 +705,9 @@ class Diagram(El):
             accent = readable(hexstr(s.t['accent']), s.ground)
             c.setFillColor(col(accent))
             ts.draw(c, x, y - self.size - 2, self.title, s.font_for(bold=True), self.size + 2, accent)
-            y -= 18
+            y -= self.size + 14
         boxes = {n: self._box(s, n, x, y, w) for n in self.nodes}
+        self._fits(boxes, x, y, w)
         for e in self.edges:
             a, b = boxes[e['a']], boxes[e['b']]
             (x1, y1), (x2, y2) = self._edge_point(a, b[:2]), self._edge_point(b, a[:2])
@@ -695,8 +735,9 @@ class Diagram(El):
                 ts.draw(c, mx, my - 1, e['label'], s.font_for(), self.size - 1, hexstr(ink), 'c')
         for n, (cx, cy, hw, hh, shape) in boxes.items():
             nd = self.nodes[n]
-            c.setStrokeColor(col(s.body))
-            c.setFillColor(col(nd.get('fill', '#FFFFFF')))
+            fill = nd.get('fill') or s.ground                # the deck's own boxes sit on its background, outlined in its accent
+            c.setStrokeColor(col(readable(hexstr(s.t['bcolor']), fill)))
+            c.setFillColor(col(fill))
             c.setLineWidth(1)
             if shape == 'box':
                 c.rect(cx - hw, cy - hh, 2 * hw, 2 * hh, stroke=1, fill=1)
@@ -713,7 +754,7 @@ class Diagram(El):
                 p.close()
                 c.drawPath(p, stroke=1, fill=1)
             lines = str(nd.get('text', '')).split('\n')
-            ink, font = readable(nd.get('color', '#000000'), nd.get('fill', '#FFFFFF')), s.font_for(bold=nd.get('bold', False))
+            ink, font = readable(nd.get('color') or s.body, fill), s.font_for(bold=nd.get('bold', False))
             c.setFillColor(col(ink))
             top = cy + (len(lines) - 1) * self.size * 0.62
             for i, line in enumerate(lines):

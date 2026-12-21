@@ -1,0 +1,47 @@
+{
+ "built": "2026-12-21 15:25:46",
+ "inputs": {
+  "config": {
+   "path": "config.py",
+   "sha256_16": "703d219d7ecc237b"
+  },
+  "slides": {
+   "path": "slides.pdf",
+   "sha256_16": "c8fe9acbc9ca71b6"
+  },
+  "source examen23": {
+   "path": "examen_2023.pdf",
+   "sha256_16": "5799960eb74b40e9"
+  },
+  "answers examen23": {
+   "path": "examen_2023_corrige.pdf",
+   "sha256_16": "1954999d4b43fee4"
+  }
+ },
+ "products": {
+  "Révolution française - diapositives de révision.pdf": "2ef657e7ae0a0f05",
+  "Révolution française - index des questions.xlsx": "e9a5a5a5d0f4dde7"
+ },
+ "counts": {
+  "slides": 7,
+  "solve_pages": 9,
+  "idea_slides": 0,
+  "total_pages": 17,
+  "notes_placed": 1,
+  "KEY": 4,
+  "SKIM": 1,
+  "SKIP": 2
+ },
+ "report": {
+  "name": "build",
+  "clean": true,
+  "findings": [
+   {
+    "level": "info",
+    "page": 6,
+    "code": "note",
+    "message": "note placed (config.py:39)"
+   }
+  ]
+ }
+}

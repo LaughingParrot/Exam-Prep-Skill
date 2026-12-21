@@ -1,0 +1,44 @@
+{
+ "built": "2026-12-21 15:25:37",
+ "inputs": {
+  "config": {
+   "path": "config.py",
+   "sha256_16": "a1cfe708d7094ab6"
+  },
+  "slides": {
+   "path": "slides.pdf",
+   "sha256_16": "a2e8026b416262e1"
+  },
+  "source final23": {
+   "path": "econ_final_2023.pdf",
+   "sha256_16": "e26b08fa7d4a9065"
+  },
+  "answers final23": {
+   "path": "econ_final_2023_key.pdf",
+   "sha256_16": "010ad96e84875457"
+  },
+  "source ch4": {
+   "path": "textbook_ch4.pdf",
+   "sha256_16": "4391c51ca19d75fc"
+  }
+ },
+ "products": {
+  "Supply and demand study slides.pdf": "9c5ca42b5aa016c9",
+  "Supply and demand question index.xlsx": "ae09ce56bd6aa5b9"
+ },
+ "counts": {
+  "slides": 9,
+  "solve_pages": 13,
+  "idea_slides": 0,
+  "total_pages": 23,
+  "notes_placed": 0,
+  "KEY": 6,
+  "SKIM": 2,
+  "SKIP": 1
+ },
+ "report": {
+  "name": "build",
+  "clean": true,
+  "findings": []
+ }
+}

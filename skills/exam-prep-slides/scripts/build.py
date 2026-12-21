@@ -99,7 +99,10 @@ class Drawing:
         return render.sized(name, self.size(page)) if name else render.from_map(self.smap, page, self.tmp)
 
     def legend(self, c):
-        s = render.Slide(c, self.template(1), 'How to use this copy', ['Inserted page – the original slides are unchanged; corner tags were added on top.'])
+        """The legend follows slide 1, but slide 1 is usually a cover (white title on a band, content far down): it takes the look of
+        the first slide a solve set follows, a regular content slide."""
+        anchors = [t.anchor for k, t in self.plan.topics.items() if self.plan.questions_of(k)]
+        s = render.Slide(c, self.template(min(anchors, default=1)), 'How to use this copy', ['Inserted page – the original slides are unchanged; corner tags were added on top.'])
         s.frame()
         y, x = s.y - 6, s.x0 + 20
         for tag, (colour, meaning) in TAGS.items():

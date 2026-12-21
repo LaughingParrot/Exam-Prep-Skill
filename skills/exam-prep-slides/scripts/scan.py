@@ -90,10 +90,34 @@ def _bullet(line):
     if not chars:
         return None, None
     first = chars[0]
-    symbol_font = any(k in first['fontname'].lower() for k in ('wingding', 'symbol', 'webding')) or re.fullmatch(UNREADABLE, first['text'])
+    symbol_font = any(k in first['fontname'].lower() for k in ('wingding', 'symbol', 'webding', 'dingbat')) or re.fullmatch(UNREADABLE, first['text'])
     if first['text'] in BULLETS or symbol_font:
         return ('•' if symbol_font else first['text']), _hex(first.get('non_stroking_color'))
     return None, None
+
+
+def _join_bullets(lines):
+    """A bullet drawn apart from its text (in its own font, often a dingbat) is extracted as a line of its own: join it to the text
+    that starts just right of it on the same row, so the line keeps its bullet and the bullet's colour does not count as text."""
+    lone = [l for l in lines if l['bullet'] and len(re.sub(r'\s', '', l['text'])) <= 2]
+    for b in lone:
+        mid = (b['top'] + b['bottom']) / 2
+        right = [l for l in lines if l not in lone and abs((l['top'] + l['bottom']) / 2 - mid) < b['size'] * 0.5 and 0 <= l['x0'] - b['x1'] < b['size'] * 3]
+        if right:
+            t = min(right, key=lambda l: l['x0'])
+            t.update(text=f"{b['bullet']} {t['text']}", x0=b['x0'], bullet=b['bullet'], bullet_color=b['bullet_color'])
+            lines.remove(b)
+        else:
+            b['text'] = b['bullet']
+    return lines
+
+
+def _style_of(lines):
+    """(font, size, colour) of most of the text: counted by characters, so short lines (bullets, labels) do not outvote it."""
+    count = Counter()
+    for l in lines:
+        count[(l['font'], l['size'], l['color'])] += len(l['text'])
+    return count.most_common(1)[0][0]
 
 
 def _terms(text):
@@ -213,6 +237,7 @@ def read_slide(page, page_no):
             lines.append(dict(text=text, x0=round(ln['x0'], 1), top=round(ln['top'], 1), x1=round(ln['x1'], 1), bottom=round(ln['bottom'], 1),
                               bullet=bullet, bullet_color=bcolor, **_line_style(ln['chars'])))
 
+    lines = _join_bullets(lines)
     title, title_ids = None, set()                      # the largest text in the top third (several lines if it wraps)
     zone = [l for l in lines if ph * 0.01 < l['top'] < ph * TITLE_ZONE]
     if zone:
@@ -234,7 +259,7 @@ def read_slide(page, page_no):
     slide_no = next((int(l['text']) for l in reversed(header + footer) if re.fullmatch(r'\d{1,4}', l['text'])), None)
     body_style = None
     if body:
-        f, s, c = Counter((l['font'], l['size'], l['color']) for l in body).most_common(1)[0][0]
+        f, s, c = _style_of(body)
         body_style = dict(font=f, size=s, color=c)
     bullets = []
     for l in body:
@@ -264,7 +289,7 @@ class SlideMap:
     pages[i] is the record of slide i+1: text lines (position, font, size, colour), title, running header and footer, slide number,
     key terms, kind (content, divider, agenda, summary, admin), body style, bullets, images, filled shapes, tables, and
     source = 'text' (read from the PDF) or 'model' (from slide_reads.json). outline = the top-level bookmarks [(title, page)]."""
-    VERSION = 5
+    VERSION = 6
 
     def __init__(self, pdf, digest, outline, pages, median_title_size):
         self.pdf, self.digest, self.outline, self.pages, self.median_title_size = pdf, digest, outline, pages, median_title_size
@@ -675,8 +700,9 @@ class TypedDoc:
     by the model, plus a profile of hints for identifying the document (its file name may say nothing about it).
 
     pages[i] = {page, source: 'text' | 'model' | 'blank' | 'none', text, layer}; 'none' = no text layer and no reading yet."""
-    MIN_CHARS = 40        # a page with less text has no usable text layer
-    BLANK = 0.004         # a page with less ink (share of pixels) is blank
+    MIN_CHARS = 40        # a page with less text has no usable text layer, unless it is not a picture (_short_but_whole)
+    BLANK = 0.0005        # a page with less ink (share of pixels) is blank. Kept low: a short handwritten key (six lines is
+                          # about 0.35 %) must never pass as blank, while reading a blank page costs only one look
 
     def __init__(self, pdf_path, work_dir):
         self.pdf, self.id = os.path.abspath(pdf_path), doc_id(pdf_path)
@@ -693,7 +719,7 @@ class TypedDoc:
             with pdfplumber.open(pdf_path) as pdf:
                 for i, page in enumerate(pdf.pages, 1):
                     text = cls._layer_text(page)
-                    usable = len(text.strip()) >= cls.MIN_CHARS
+                    usable = len(text.strip()) >= cls.MIN_CHARS or cls._short_but_whole(page, text)
                     doc.pages.append(dict(page=i, source='text' if usable else 'none', text=text if usable else '', layer=text, checked=False))
         except Exception as e:
             raise UserError(f'document {pdf_path}: the PDF cannot be read page by page ({type(e).__name__}: {e}): ask for a fresh export') from None
@@ -707,6 +733,13 @@ class TypedDoc:
                         p['source'] = 'blank'
         doc.write()
         return doc
+
+    @staticmethod
+    def _short_but_whole(page, text):
+        """A short text layer is the whole page (a last question, a one-line answer) when the page is not mostly a picture:
+        on a scan, a few characters are only a stamped page number or header over the photographed text."""
+        pictured = sum((i['x1'] - i['x0']) * (i['bottom'] - i['top']) for i in page.images) / (float(page.width) * float(page.height))
+        return bool(re.search(r'\w{2}', text)) and pictured < 0.3 and not _garbled(text)
 
     @staticmethod
     def _layer_text(page):
@@ -764,10 +797,10 @@ class TypedDoc:
         total = DocVerifier.TOTAL.findall(text)
         return dict(
             heading=[l.strip() for l in first.splitlines() if l.strip()][:4],
-            years=sorted({int(y) for y in re.findall(r'\b(?:19|20)\d\d\b', text)}),
-            dates=sorted(set(re.findall(r'\b\d{1,2}[-/.]\d{1,2}[-/.](?:19|20)?\d\d\b', text)))[:5],
+            years=sorted({int(y) for y in re.findall(r'(?<![\d.])(?:19|20)\d\d(?![\d.])', text)}),       # not \b: '2024年' has no word boundary
+            dates=sorted(set(re.findall(r'(?<!\d)\d{1,2}[-/.]\d{1,2}[-/.](?:19|20)?\d\d(?!\d)', text)))[:5],
             course_codes=[c for c, _ in Counter(re.findall(r'\b[A-Z]{2,5}\s?[A-Z]?\s?\d{3,4}[A-Z]?\b', text)).most_common(3)],
-            answer_words=sorted({w.lower() for w in re.findall(r'\b(answer key|answers?|solutions?|marking scheme|scheme of evaluation)\b', text, re.I)}),
+            answer_words=sorted({(a or b).lower() for a, b in DocVerifier.ANSWER_WORDS.findall(text)}),
             questions=len(DocVerifier.QNUM_Q.findall(text)) or len(DocVerifier.QNUM_BARE.findall(text)),
             stated_total=float(total[0]) if total else None)
 
@@ -783,8 +816,12 @@ class DocVerifier:
     """Checks that a document was typed completely and plausibly. run() -> Report; review_tiles() -> each page beside its typed text."""
     QNUM_Q = re.compile(r'^\s*Q(?:uestion)?\s*\.?\s*(\d{1,3})\b', re.I | re.M)
     QNUM_BARE = re.compile(r'^\s*(\d{1,3})\s*[.)]\s+\S', re.M)
-    MARKS = re.compile(r'\[\s*(\d+(?:\.\d+)?)\s*(?:marks?|m)?\s*\]|\(\s*(\d+(?:\.\d+)?)\s*(?:marks?|m)\s*\)', re.I)
-    TOTAL = re.compile(r'(?:max(?:imum)?\.?\s*marks|total\s*marks|full\s*marks)\s*[:=\-]?\s*(\d+(?:\.\d+)?)', re.I)
+    UNIT = r'(?:marks?|m|points?|pts?|分|点)'
+    MARKS = re.compile(r'\[\s*(\d+(?:\.\d+)?)\s*' + UNIT + r'?\s*\]|[(（]\s*(\d+(?:\.\d+)?)\s*' + UNIT + r'\s*[)）]', re.I)
+    TOTAL = re.compile(r'(?:max(?:imum)?\.?\s*marks|\btotal(?:\s*(?:marks|points|score))?|full\s*marks|bar[èe]me|满分|总分|満点)'
+                       r'\s*[:=\-：]?\s*(\d+(?:\.\d+)?)', re.I)
+    ANSWER_WORDS = re.compile(r'\b(answer key|answers?|solutions?|marking scheme|marking key|scheme of evaluation|corrig[ée]s?|r[ée]ponses?|'
+                              r'soluci[oó]n(?:es)?|respuestas?|l[öo]sungen?)\b|(参考答案|答案|解答|解答例)', re.I)
     SPARSE = 0.3          # typed characters per unit of ink below this share of the document's median suggests skipped text
     SIMILAR = 0.85        # least similarity between a forced reading and the text layer it replaced
 

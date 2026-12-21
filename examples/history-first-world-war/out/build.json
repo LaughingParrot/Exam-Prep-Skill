@@ -1,0 +1,51 @@
+{
+ "built": "2026-12-21 15:25:56",
+ "inputs": {
+  "config": {
+   "path": "config.py",
+   "sha256_16": "70bf869ce5fa32a9"
+  },
+  "slides": {
+   "path": "slides.pdf",
+   "sha256_16": "01d2865e0f65d8e8"
+  },
+  "source exam22": {
+   "path": "hist_exam_2022.pdf",
+   "sha256_16": "50fbb684e12673d1"
+  },
+  "answers exam22": {
+   "path": "hist_exam_2022_scheme.pdf",
+   "sha256_16": "ca1f953604a10612"
+  },
+  "typed\\hist_exam_2022_reads.json": {
+   "path": "work\\typed\\hist_exam_2022_reads.json",
+   "sha256_16": "9e4150c9e9961344"
+  }
+ },
+ "products": {
+  "First World War study slides.pdf": "df1743dfd11d7be8",
+  "First World War question index.xlsx": "ecfd89f40764be8a"
+ },
+ "counts": {
+  "slides": 8,
+  "solve_pages": 10,
+  "idea_slides": 0,
+  "total_pages": 19,
+  "notes_placed": 1,
+  "KEY": 5,
+  "SKIM": 0,
+  "SKIP": 3
+ },
+ "report": {
+  "name": "build",
+  "clean": true,
+  "findings": [
+   {
+    "level": "info",
+    "page": 6,
+    "code": "note",
+    "message": "note placed (config.py:50)"
+   }
+  ]
+ }
+}

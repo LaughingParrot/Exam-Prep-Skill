@@ -8,7 +8,7 @@ Topic weightage, a question index workbook, and a copy of your slides with every
 
 [![Claude Skill](https://img.shields.io/badge/Claude-Skill-D97757?logo=anthropic&logoColor=white)](https://support.claude.com/en/articles/12512180-using-skills-in-claude) [![Works with Claude Code](https://img.shields.io/badge/Claude%20Code-compatible-black)](https://docs.claude.com/en/docs/claude-code/overview) [![License: CC BY 4.0](https://img.shields.io/badge/License-CC_BY_4.0-lightgrey.svg)](LICENSE) [![GitHub stars](https://img.shields.io/github/stars/LaughingParrot/Exam-Prep-Skill?style=social)](https://github.com/LaughingParrot/Exam-Prep-Skill/stargazers)
 
-[**Download exam-prep-slides.zip**](https://github.com/LaughingParrot/Exam-Prep-Skill/releases/latest/download/exam-prep-slides.zip) · [What you get](#what-you-get) · [Install](#install) · [Usage](#usage) · [Best results](#best-results) · [How it works](#how-it-works) · [Rules](#the-rules-it-follows)
+[**Download exam-prep-slides.zip**](https://github.com/LaughingParrot/Exam-Prep-Skill/releases/latest/download/exam-prep-slides.zip) · [What you get](#what-you-get) · [Examples](examples) · [Install](#install) · [Usage](#usage) · [Best results](#best-results) · [How it works](#how-it-works) · [Rules](#the-rules-it-follows)
 
 </div>
 
@@ -83,6 +83,12 @@ Answer: book.pdf p.2
   - answers that look wrong;
   - marks it could not read;
   - any warning that remains.
+
+## Examples
+
+[`examples/`](examples) has eight complete runs on well-known topics: calculus, Newton's laws, supply and demand, photosynthesis, the First World War, sorting algorithms, the French Revolution (in French) and the Pythagorean theorem (in Chinese). Each has its inputs, the model's `config.py` and checks, and the finished study PDF and index. Its README has a feature-by-feature table and a preview of every page.
+
+![A question asked in three places, written once](examples/previews/mathematics-calculus-p16.png)
 
 ## Install
 
@@ -268,6 +274,7 @@ It was tested on decks in maths, physics, chemistry, biology, economics, account
 - **A character that no font on the machine has** shows as an empty box. The build warns `glyphs` and names the character.
 - **The equation renderer** is matplotlib's LaTeX subset. It has no `align` or other environments, and no `\boxed`, `\cancel` or `\underbrace`. Write one equation per line instead.
 - **A long table cell** shrinks to fit its column; it does not wrap.
+- **The inserted pages' own labels** ("Solve Set", "Solution", the legend, the footers) are in English. Questions and answers keep the language of their sources.
 
 ## Repository layout
 
@@ -289,6 +296,9 @@ skills/exam-prep-slides/          the skill: this folder is what gets zipped and
     ├── index.py                  the question index workbook
     └── build.py                  CLI: draw, merge, verify, publish
 package.sh                        builds dist/exam-prep-slides.zip
+examples/                         eight complete runs: inputs, config.py, checks.py, readings, outputs, previews
+├── make_inputs.py                generates the example slides and question documents
+└── build_all.py                  rebuilds every example and its previews; stops at the first step that is not clean
 .github/workflows/release.yml     attaches the zip to every release
 ```
 
@@ -312,6 +322,8 @@ No, it is a community skill.
 ## Contributing
 
 Issues and pull requests are welcome, especially new elements and bug reports with a sample deck that isn't copyrighted. Read [`references/architecture.md`](skills/exam-prep-slides/references/architecture.md) first: it covers the module boundaries, the safety guarantees, and how to add an element, a check, a source kind or an index sheet.
+
+Before sending a change to the scripts, run `python examples/build_all.py`: every example must still end `STATUS: CLEAN`. Then look at the changed previews.
 
 To make the zip yourself, run `./package.sh`; it writes `dist/exam-prep-slides.zip`. Publishing a release attaches it automatically.
 
