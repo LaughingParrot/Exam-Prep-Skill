@@ -1,5 +1,5 @@
 {
- "built": "2026-12-21 15:25:46",
+ "built": "2026-12-21 20:44:14",
  "inputs": {
   "config": {
    "path": "config.py",
@@ -19,8 +19,8 @@
   }
  },
  "products": {
-  "Révolution française - diapositives de révision.pdf": "2ef657e7ae0a0f05",
-  "Révolution française - index des questions.xlsx": "e9a5a5a5d0f4dde7"
+  "Révolution française - diapositives de révision.pdf": "9e413524072ffa04",
+  "Révolution française - index des questions.xlsx": "c8b1bc7a7b695fec"
  },
  "counts": {
   "slides": 7,

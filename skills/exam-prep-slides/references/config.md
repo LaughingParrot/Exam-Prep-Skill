@@ -25,13 +25,14 @@ annotate(...)
 
 ## Sources
 ```python
-source(id, file, kind, *, title=None, date=None, key=None, for_course=None, weight=None, total=None, unsure=None)
+source(id, file, kind, *, name=None, title=None, date=None, key=None, for_course=None, weight=None, total=None, unsure=None)
 ```
 | Argument | Meaning |
 |---|---|
 | `id` | A short handle used only inside config.py (`'final23'`, `'tut4'`). It never appears in the output. |
 | `file` | The document that holds the questions. |
-| `kind` | `'exam'` (past exam, quiz, test), `'practice'` (practice or sample questions from the instructor), `'tutorial'` (tutorial or problem sheet), `'assignment'`, `'book'` (pages of a textbook), or `'other'`. |
+| `kind` | `'exam'` (past exam, quiz, test), `'practice'` (practice or sample questions from the instructor), `'tutorial'` (tutorial or problem sheet), `'assignment'`, `'book'` (pages of a textbook), `'slides'` (the deck itself, for the exercises it sets: `file` is SLIDES), or `'other'`. |
+| `name` | What the slides show for the source: in labels, footers and the solve-set table. It defaults to the file name without its extension. Give a short name (at most 32 characters, unique) when the file name is meaningless or shared, such as several tutorials in one PDF (`'Tutorial 3'`). |
 | `title`, `date` | Exactly as the document prints them, or omitted. The footer shows only what is given here. A date must contain its 4-digit year, and that year decides the order and the weight. |
 | `key` | The answer file when it is separate. Omit it when the answers are in `file` itself, as in a book's worked examples or a sheet with solutions. |
 | `for_course` | Whether the document was made for this course. Default: `False` for `'book'`, `True` otherwise. Set it to `False` for another course's material. |
@@ -44,15 +45,19 @@ Identify a document from its content, not its file name (SKILL.md R3):
 source('final23', 'papers/2023_final.pdf', 'exam', title='Final Examination', date='May 2023', key='papers/2023_final_sol.pdf', total=100)
 source('ps4', 'scan_0042.pdf', 'tutorial', title='Problem Set 4', unsure='file name says nothing; identified from its heading; undated')
 source('text_ch7', 'textbook_ch7.pdf', 'book', title='Chapter 7 Exercises')       # answers on its own later pages
+for n, page in [(1, 1), (2, 3), (3, 6)]:                                           # one PDF, several sheets
+    source(f'tut{n}', 'tutorials.pdf', 'tutorial', name=f'Tutorial {n}', title=f'Tutorial {n}')
+source('deck', SLIDES, 'slides', name='Slides', weight=1)                          # exercises set on the slides
 ```
 
 ## Topics
 ```python
-topic(key, name, *, slides=None, anchor=None, chapter=None)
+topic(key, name, *, slides=None, anchor=None, chapter=None, method=None)
 ```
 - `slides=(first, last)`: the original slides that teach the topic.
 - `anchor`: the slide the solve set follows. It defaults to `last`. A topic the slides do not teach gives only `anchor=`, normally the last slide of its closest chapter.
 - `chapter`: overrides the chapter. It defaults to the chapter that holds the anchor.
+- `method=[...]`: elements of an IDEA slide that opens the solve set, titled "Method: <name>". Give it only when the method test holds (SKILL.md R10).
 - Solve sets appear in the order the topics are declared.
 ```python
 topic('npv', 'Net present value', slides=(40, 46))
@@ -66,8 +71,8 @@ question(topic, asked, q, a, *, answer=None, by='key', size=None, hint=None, tau
 ```
 | Argument | Meaning |
 |---|---|
-| `asked` | Every place the question was asked: `[At(source, label, page, marks), ...]`. `label` is the question's label as printed (`'Q3'`, `'4(b)'`, `'Exercise 7.12'`; a bare number shows as `Q<n>`). `page` is its page in the source file. `marks` is the marks printed there, or `None`. List each place once. The build orders places newest source first. |
-| `q` | The question slide(s): elements (`references/content.md`), using the wording of the newest place. |
+| `asked` | Every place the question was asked: `[At(source, label, page, marks), ...]`, one per source. `label` is the question's label as printed (`'Q3'`, `'4(b)'`, `'Exercise 7.12'`; a bare number shows as `Q<n>`); parts of one question asked together are one label (`'Q3(a–c)'`). `page` is its page in the source file. `marks` is the marks printed there, or `None`. The build orders places newest source first. |
+| `q` | The question slide(s): elements (`references/content.md`), using the wording of the newest place. `None` only for an exercise asked on the slides alone: the slide itself is the question, and the solution follows it. |
 | `a` | The solution slide(s): elements. |
 | `answer` | `Key(source, pages)`: the pages of the official answer, in that source's answer file. It can come from any of the places' sources. |
 | `by` | `'key'`: the answer is transcribed. `'key+ai'`: the answer is transcribed and completed with `AI(...)` lines. `'ai'`: no answer file answers it, there is no `answer=`, and it is solved with the slides' method. |
@@ -91,7 +96,13 @@ question('causes_ww1', [At('final23', 'Q5', 2, marks=15)],
 question('sn2', [At('text_ch7', 'Exercise 7.12', 3)], size='small',
     q=[T('Predict the product of bromoethane with NaOH.')], a=[T('Ethanol, by SN2 substitution.')], by='ai')
 ```
-**Write a repeated question once.** Two places with the same task and the same data form one `question` with two `At`s (SKILL.md R4). Declaring the same `(source, label)` twice is an error.
+**Write a repeated question once.** Two places with the same task and the same data form one `question` with two `At`s (SKILL.md R4). Declaring the same `(source, label)` twice is an error, and so is one source twice in one question.
+
+**Slide exercises.** A question whose every place is on a `'slides'` source is not part of a solve set: its solution is inserted right after the slide, tagged SOLVE.
+```python
+question('nfa', [At('deck', 'slide 32', 32)], q=None, size='mid', by='ai',
+    a=[H('(a) ...'), Diagram({...}, [...])])
+```
 
 ## Notes on original slides
 ```python
@@ -110,10 +121,13 @@ retag(90, 98, 'SKIP')         # correct computed tags: 'KEY', 'SKIM' or 'SKIP'
 ```
 
 ## What build.py derives (and shows in the index)
+- **Question labels:** the newest place, its marks, then the other places: "2024 Final, Q3 [6 marks] (also Tutorial 2, Q1)".
+- **Footers:** "Question:" (or "Asked in:" for several places) with each place's name, label, marks, file and page; then "Answer:" with the answer file and pages, "+ AI-completed steps*", or "solved by AI*".
+- **Solve-set head:** in how many exam papers and other sources the topic was asked, the marks the sources state and their share of all stated marks, and the latest source; then a table with one row per question (Asked in | Times | Marks | Answer), where Times counts the sources that asked it.
 - **Order:** sources (exams first, newest first), places within each question, and question ids `Q001`, `Q002`, … in topic order.
 - **Weights,** with the reason for each.
 - **Marks scale:** each size takes the median of a tertile of the stated marks; with no stated marks at all, the defaults 2 / 5 / 10.
 - **Tags:**
   - **KEY:** a slide that a question worth more than 2 marks needs, or that carries a note.
-  - **SKIM:** a slide only small questions need; an unneeded content slide in a chapter that has questions; a divider or summary.
-  - **SKIP:** an admin or agenda slide, or any slide of a chapter that no question needs.
+  - **SKIM:** a slide only small questions need; an unneeded content or summary slide in a chapter that has questions.
+  - **SKIP:** an admin, agenda or divider slide (a lecture cover, a section title), or any slide of a chapter that no question needs.

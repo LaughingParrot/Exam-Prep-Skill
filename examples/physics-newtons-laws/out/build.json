@@ -1,5 +1,5 @@
 {
- "built": "2026-12-21 15:26:21",
+ "built": "2026-12-21 20:44:34",
  "inputs": {
   "config": {
    "path": "config.py",
@@ -27,8 +27,8 @@
   }
  },
  "products": {
-  "Newtons laws study slides.pdf": "2b5d89988189899d",
-  "Newtons laws question index.xlsx": "6a20c16c7c2c37ef"
+  "Newtons laws study slides.pdf": "fb7fb3018b75014a",
+  "Newtons laws question index.xlsx": "ff6ab6b775657ad6"
  },
  "counts": {
   "slides": 8,

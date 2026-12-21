@@ -3,6 +3,8 @@
 config.py begins with  `from plan import *`  (reference: references/config.md) and declares
   settings   SLIDES, WORK, OUTPUT_PDF, OUTPUT_INDEX, CHAPTERS
   records    source()  topic()  question() with At() places and Key() answers  annotate()  look()  retag()  register_template()
+             A source of kind 'slides' is the lecture deck itself: a question asked on a slide (an exercise the slides set) is
+             solved right after that slide instead of in its topic's solve set.
   elements   T B H N AI  and  Text Note Gap Break Code Table Columns Diagram (render.py)
 
 load(path)          runs config.py against a fresh registry and checks every record        -> Plan
@@ -10,6 +12,7 @@ Plan.resolve(smap)  checks the plan against the slide map; derives chapters, top
 Each step reports every problem it finds together, each with its config.py line, in one UserError. Nothing is drawn before both pass.
 
 Derived values (each kept with its reason, for the index workbook):
+  Source.name    the short name the study copy shows: name= as given, else the file name without its extension
   Source.weight  set in config.py; else 1 for material not made for this course (a book, another course); else, for material made
                  for this course, 3 for its newest year, 2 for the year before, 1 for older years, and 3 when undated (counted as recent)
   Place.used     the marks the source states, else the marks typical of the question's size (the marks scale, _marks)
@@ -31,19 +34,20 @@ from render import TEMPLATES, Break, Code, Columns, Diagram, El, Gap, Note, Tabl
 __all__ = ['source', 'topic', 'At', 'Key', 'question', 'annotate', 'look', 'retag', 'register_template',
            'T', 'B', 'H', 'N', 'AI', 'Text', 'Note', 'Gap', 'Break', 'Code', 'Table', 'Columns', 'Diagram']
 
-KINDS = ('exam', 'practice', 'tutorial', 'assignment', 'book', 'other')
+KINDS = ('exam', 'practice', 'tutorial', 'assignment', 'book', 'slides', 'other')
 BY = ('key', 'key+ai', 'ai')
 SIZES = ('small', 'mid', 'big')
 DEFAULT_SCALE = {'small': 2, 'mid': 5, 'big': 10}
 SMALL_MARKS = 2                     # questions worth this many marks or fewer make a slide SKIM, not KEY
+NAME_MAX = 32                       # characters of a source's short name
 SETTINGS = {'SLIDES': None, 'WORK': 'work', 'OUTPUT_PDF': 'Study slides.pdf', 'OUTPUT_INDEX': 'Question index.xlsx', 'CHAPTERS': None}
 OLD_SETTINGS = {'PAPERS', 'ORDER', 'TOPICS', 'TPL', 'RANGES', 'OUT_NAME', 'INDEX_NAME', 'U', 'ANNOTS'}
 TAGS = {                            # tag -> (colour, meaning). Fixed: never restyled or extended in a config.
     'KEY': ('#2E7D32', 'Exam topic – solved questions follow this group of slides.'),
     'SKIM': ('#F2A900', 'Little use – background, or needed only by small (1–2 mark) questions.'),
-    'SKIP': ('#9E9E9E', 'No use for the exam – never asked, admin, or a repeat of an earlier section.'),
+    'SKIP': ('#9E9E9E', 'No use for the exam – never asked, admin, a title-only slide, or a repeat of an earlier section.'),
     'SOLVE': ('#1565C0', 'Inserted question or solution page.'),
-    'IDEA': ('#9575CD', 'Inserted idea slide – explains a step the slide before it leaves out.'),
+    'IDEA': ('#9575CD', 'Inserted idea slide – a step the slide before it leaves out, or the method a topic\'s questions share.'),
 }
 SLIDE_TAGS = ('KEY', 'SKIM', 'SKIP')
 YEAR = re.compile(r'(?:19|20)\d\d')
@@ -57,6 +61,7 @@ class Source:
     id: str
     file: str
     kind: str
+    short: Optional[str]
     title: Optional[str]
     date: Optional[str]
     key: Optional[str]
@@ -79,9 +84,13 @@ class Source:
         return self.key or self.file
 
     @property
+    def stem(self):
+        return os.path.splitext(os.path.basename(self.file))[0]
+
+    @property
     def name(self):
-        """Display name: the title the document states, else its file name."""
-        return self.title or os.path.splitext(os.path.basename(self.file))[0]
+        """The short name the study copy shows: name= as given in config.py, else the file name without its extension."""
+        return self.short or self.stem
 
     @property
     def heading(self):
@@ -120,6 +129,7 @@ class Topic:
     range: Optional[tuple]
     anchor: Optional[int]
     chapter: Optional[str]
+    method: list
     where: str
 
 
@@ -199,9 +209,11 @@ def _ai_lines(elements):
 
 # ---------------------------------------------------------------------------------------------------- the config API
 
-def source(id, file, kind, *, title=None, date=None, key=None, for_course=None, weight=None, total=None, unsure=None):
-    """Declare a document that holds questions (references/config.md, Sources)."""
+def source(id, file, kind, *, name=None, title=None, date=None, key=None, for_course=None, weight=None, total=None, unsure=None):
+    """Declare a document that holds questions (references/config.md, Sources). name = the short name the study copy shows."""
     w = _where()
+    if name is not None and not (isinstance(name, str) and name.strip()):
+        _bad(w, f'source {id!r}: name must be a short text, such as the file name or "Tutorial 3"')
     if id in _R.sources:
         _bad(w, f'source {id!r} is declared twice')
     if kind not in KINDS:
@@ -212,12 +224,15 @@ def source(id, file, kind, *, title=None, date=None, key=None, for_course=None, 
         _bad(w, f'source {id!r}: weight must be a positive number')
     if total is not None and not _number(total):
         _bad(w, f'source {id!r}: total must be the positive total of marks the document states')
-    _R.sources[id] = Source(id, file, kind, title, None if date is None else str(date), key, kind != 'book' if for_course is None else bool(for_course), weight, total, unsure, w)
+    _R.sources[id] = Source(id, file, kind, name.strip() if isinstance(name, str) and name.strip() else None, title, None if date is None else str(date), key, kind != 'book' if for_course is None else bool(for_course), weight, total, unsure, w)
 
 
-def topic(key, name, *, slides=None, anchor=None, chapter=None):
-    """Declare a topic: slides = (first, last) original slides that teach it; anchor = the slide its solve set follows."""
+def topic(key, name, *, slides=None, anchor=None, chapter=None, method=None):
+    """Declare a topic: slides = (first, last) original slides that teach it; anchor = the slide its solve set follows;
+    method = elements of an IDEA slide that opens its solve set, only when it passes the method test (SKILL.md R10)."""
     w = _where()
+    if method is not None and not _elements(method):
+        _bad(w, f'topic {key!r}: method must be a list of elements (T, B, Table, ...)')
     if key in _R.topics:
         _bad(w, f'topic {key!r} is declared twice')
     r = page_range(slides)
@@ -225,7 +240,7 @@ def topic(key, name, *, slides=None, anchor=None, chapter=None):
         _bad(w, f'topic {key!r}: slides must be (first, last) with first <= last, got {slides!r}')
     if r is None and anchor is None:
         _bad(w, f'topic {key!r}: give slides=(first, last), or anchor=<slide> for a topic the slides do not teach')
-    _R.topics[key] = Topic(key, name, r, anchor if anchor is not None else (r[1] if r else None), chapter, w)
+    _R.topics[key] = Topic(key, name, r, anchor if anchor is not None else (r[1] if r else None), chapter, list(method or []), w)
 
 
 def At(source, label, page, marks=None):
@@ -253,8 +268,8 @@ def question(topic, asked, q, a, *, answer=None, by='key', size=None, hint=None,
     if not isinstance(asked, (list, tuple)) or not asked or not all(isinstance(p, Place) for p in asked):
         _bad(w, 'asked must be a list of At(...) places')
         asked = []
-    if not _elements(q) or not _elements(a):
-        _bad(w, 'q and a must be non-empty lists of elements (T, B, Table, ...)')
+    if not _elements(a) or not (q is None or _elements(q)):
+        _bad(w, 'q and a must be non-empty lists of elements (T, B, Table, ...); q=None only for a question asked on a slide')
     if by not in BY:
         _bad(w, f'by must be one of {BY}, got {by!r}')
     if by == 'ai' and answer is not None:
@@ -402,8 +417,20 @@ class Plan:
                     pages[f] = pdf_pages(self.file(f), f'source {s.id!r}: {what}')
                 except UserError as e:
                     out.append(f'{s.where}: {e}')
+        out += self._check_names()
+        for s in self.sources.values():
+            if s.kind == 'slides' and self.slides and os.path.isfile(self.file(s.file)) and os.path.isfile(self.slides) and \
+                    not os.path.samefile(self.file(s.file), self.slides):
+                out.append(f"{s.where}: source {s.id!r}: kind 'slides' is the lecture deck itself; its file must be SLIDES")
         seen = {}
         for q in self.questions:
+            known = [p for p in q.places if p.source in self.sources]
+            twice = sorted({p.source for p in known if sum(x.source == p.source for x in known) > 1})
+            if twice:
+                out.append(f'{q.where}: {twice[0]!r} is a place of this question more than once: places are the sources that ask the same question; '
+                           'parts of one question are one place (label \'Q3(a-c)\') or separate questions')
+            if not q.q and not (known and all(self.sources[p.source].kind == 'slides' for p in known)):
+                out.append(f"{q.where}: q is missing: only a question asked on a slide (a source of kind 'slides') may leave it out")
             if q.topic not in self.topics:
                 out.append(f'{q.where}: unknown topic {q.topic!r}; declare it with topic(...)')
             refs = [p.source for p in q.places] + ([q.answer.source] if q.answer else [])
@@ -435,6 +462,21 @@ class Plan:
                 out.append('CHAPTERS must be [(title, first slide), ...]')
             elif len({c[1] for c in ch}) != len(ch):
                 out.append('CHAPTERS: two chapters start on the same slide')
+        return out
+
+    def _check_names(self):
+        """Short names: at most NAME_MAX characters, and no two sources alike (the file name alone cannot tell apart two sources
+        that share a file)."""
+        out, by_name = [], {}
+        for s in self.sources.values():
+            if len(s.name) > NAME_MAX:
+                out.append(f'{s.where}: source {s.id!r}: the name {s.name!r} is longer than {NAME_MAX} characters: give name= a short one '
+                           '(the file name when it is meaningful, else something like "Tutorial 3" or "Final 2024")')
+            by_name.setdefault(s.name.casefold(), []).append(s)
+        for same in by_name.values():
+            if len(same) > 1:
+                out.append(f'{same[1].where}: sources {", ".join(repr(s.id) for s in same)} would all show as {same[0].name!r}: '
+                           'give each a short name= of its own')
         return out
 
     def _check_outputs(self):
@@ -556,8 +598,9 @@ class Plan:
 
     def _tags(self, smap):
         """KEY: a slide that a question worth more than SMALL_MARKS needs, or that carries a note.
-        SKIM: a slide only small questions need; an unneeded content slide in a chapter that has questions; a divider or summary.
-        SKIP: admin and agenda slides, and every slide of a chapter no question needs. retag() then corrects ranges."""
+        SKIM: a slide only small questions need; an unneeded content slide in a chapter that has questions.
+        SKIP: admin, agenda and divider slides (a title and nothing to learn), and every slide of a chapter no question needs.
+        retag() then corrects ranges."""
         need = {}
         for q in self.questions:
             t = self.topics[q.topic]
@@ -569,11 +612,14 @@ class Plan:
         tags = {}
         for p in range(1, self.n + 1):
             qs = need.get(p, [])
-            if p in noted or any(q.marks > SMALL_MARKS for q in qs):
+            kind = smap.page(p)['kind']
+            if p not in noted and kind in ('admin', 'agenda', 'divider'):
+                tags[p] = 'SKIP'
+            elif p in noted or any(q.marks > SMALL_MARKS for q in qs):
                 tags[p] = 'KEY'
             elif qs:
                 tags[p] = 'SKIM'
-            elif smap.page(p)['kind'] in ('admin', 'agenda') or chapter_of(p, self.chapters) not in asked:
+            elif chapter_of(p, self.chapters) not in asked:
                 tags[p] = 'SKIP'
             else:
                 tags[p] = 'SKIM'
@@ -589,6 +635,16 @@ class Plan:
 
     def questions_of(self, topic_key):
         return [q for q in self.questions if q.topic == topic_key]
+
+    def solve_set(self, topic_key):
+        """The questions of a topic's solve set: a question asked only on slides is solved after its slide instead."""
+        return [q for q in self.questions_of(topic_key) if self.on_slide(q) is None]
+
+    def on_slide(self, q):
+        """The slide after which a question asked only on slides is solved (its last place), or None."""
+        if all(self.sources[p.source].kind == 'slides' for p in q.places):
+            return max(p.page for p in q.places)
+        return None
 
     def summary(self):
         """Printed by build.py --check."""

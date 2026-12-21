@@ -60,8 +60,34 @@ config.py ──plan.load──► Plan ──resolve(SlideMap)──► chapter
 - Fonts and colours come only from slides read from their text layer (`_measured`). A slide the model read has no measured style, so it is used only when no slide has a text layer.
 - The body style and margins come from running text (`_prose`): lines below the title, above the footer and outside tables, preferring a slide with bullets. A centred table or diagram labels would otherwise give a narrow column or a small size. Styles are counted by characters, so a one-character bullet line never sets the body colour.
 - Bands and logos of a picture slide come from the nearest measured slide.
+- The title's place and the body style are checked against the deck's usual ones (`_usual_title`, `_usual_body`: the most common style over the content slides). A slide whose largest top line is really a formula, or whose prose is a code listing or small print, does not set the look.
+- Content starts no lower than just under the title, and at the title's left edge when the title is left-aligned.
+- The background is the anchor slide rendered by pdfium without its text, small objects and pasted pictures (`_slide_picture`: an object is dropped when it is text, covers under a quarter of the page, or is an image under 60%). Washes and full-page photos stay.
+- Logos: a small image or edge rectangle counts as decoration only when the same box is on a nearby slide (`_decor`, ±4 slides), so pieces of a diagram are not copied as logos. On a picture background the title ends where ink starts in the right half of the title band (`_ink_right`), and the footer stacks above the lowest band that spans the page (`_ink_bottom`).
 - The legend after slide 1 takes the look of the first anchor, because slide 1 is usually a cover.
 - On extraction (`scan.read_slide`), a bullet drawn apart from its text (`_join_bullets`) is joined to the line beside it.
+
+## How slides are classified (`scan.SlideMap._dividers`, `scan.AGENDA`)
+- A slide's kind is `content` unless a rule below says otherwise. A content slide with a figure (`scan.has_figure`: pictures covering at least 2% of the page and under 60%, or at least 6 drawn shapes outside table boxes) is never a divider.
+- **Divider, by its title:** a titled slide whose title is not boilerplate, with at most two body lines, and a big title or no body.
+- **Divider, as a cover:** a slide with no title, or a title repeated on at least 3 slides, whose wordy lines (a word of 3+ letters) share at least 3 lines with at least 2 other slides that are at least 10 slides away, and that has few lines of its own. This finds lecture covers that repeat the course name, the lecturer and the institute.
+- **Agenda:** a title such as "Agenda", "Outline", "Topics covered", "Learning objectives". **Summary** and **admin** come from their titles too.
+- Tags follow the kind (`Plan._tags`): admin, agenda and divider slides are SKIP unless they carry a note; summary slides are tagged like content slides.
+
+## How a figure is checked
+- `scan.has_figure` marks slides and document pages that hold a figure. `DocVerifier` warns `figure` on a page with a text layer and a figure, unless its reading has `figures` (added to the typed text as `[FIGURE: …]` lines) or `checked`.
+- `build.undrawn_figures` warns when a page whose typed text holds a `[FIGURE: …]` is a place or key page of questions that draw nothing (`Diagram` or `Table`, also inside `Columns`).
+
+## How a diagram is laid out (`render.Diagram`)
+- **Automatic layout** (no `at=`): breadth-first columns from the start nodes (or the first node), ordered within a column by the mean position of their neighbours; columns wrap into bands that run alternately left and right when the width holds fewer columns (`COLUMN` points each). Side margins keep room for self-loops; the height allows for loop labels.
+- **Edges:** parallel edges of one style merge (`STYLE`). An edge without `bend=` bends apart from its reverse edge, else takes the first of a few bends that passes through no node and stays in the area; when none does, the one through the fewest nodes, then the least outside. A loop goes on the side farthest from the node's other edges and its start arrow.
+- **Labels** are drawn last. A loop's label is fixed; an edge's label takes the first point along its curve whose box overlaps no node and no label already placed.
+
+## Page flow (`render.flow`)
+- Elements fill a slide from the top; one that does not fit splits (`split`) or moves to the next slide, which is titled "(contd.)".
+- A heading (`_heading`: bold, not a bullet) is kept with what it heads (`_keeps`): the next element, or short lead-in paragraphs (up to `LEAD_IN` points) and the figure after them.
+- An element that cannot split is scaled into the room left when it misses by at most `1 - SHRINK`, and scaled onto an empty slide when it is taller than a whole slide.
+- `Columns.split` cuts both columns at the same height, and only when both have something to show, so the columns move on together.
 
 ## Extending
 - **A new element** (for example a chart or a chemical structure):

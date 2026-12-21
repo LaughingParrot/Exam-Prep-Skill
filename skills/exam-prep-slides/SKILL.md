@@ -11,7 +11,8 @@ Use this skill when someone gives lecture slides (a PDF) and documents with ques
 1. **Study copy of the slides (PDF).** It has the following parts:
    - **Original slides.** Each is unchanged. Only a corner tag is added and, where a slide skips a step, a short note.
    - **Solve set.** After the slides that teach a topic, every question on that topic is typed with its solution.
-   - **IDEA slides.** One follows any slide whose missing step is too long for a note.
+   - **Exercise solutions.** A slide that sets an exercise is followed by its solution.
+   - **IDEA slides.** One follows any slide whose missing step is too long for a note, and one may open a solve set with the method its questions share.
    - **Legend.** It comes after slide 1.
    - **Bookmarks.** Chapters are at the top level, and every original bookmark sits under its chapter.
 2. **Question index (xlsx).** It has these sheets:
@@ -29,7 +30,7 @@ Use this skill when someone gives lecture slides (a PDF) and documents with ques
 | **slide** | A page of the lecture slides PDF. Its number is its page number. |
 | **source** | A document that holds questions: a past exam, a practice sheet, a tutorial sheet, an assignment, book pages, or anything else. |
 | **answer file** | The file that holds a source's answers. It is a separate key, or the source itself. |
-| **place** | One occurrence of a question: a source, the question's label as printed (`Q3`, `4(b)`), its page and its marks. |
+| **place** | One occurrence of a question: a source, the question's label as printed (`Q3`, `4(b)`), its page and its marks. The parts of one question in one source are one place. |
 | **question** | One task with its given data. A question asked in several places is **one** question with several places. |
 | **topic** | A heading that groups questions. It has the slides that teach it and an **anchor** slide. Its solve set goes right after the anchor. |
 | **chapter** | A top-level group of slides: an agreed top-level bookmark, or an entry of `CHAPTERS`. |
@@ -54,11 +55,14 @@ Scripts are in `scripts/`. The libraries are reportlab, pypdf, pdfplumber, openp
 - **R3. Identify every document from its content. The file name is only a hint.** File names are often right, but they can be meaningless (`scan_0042.pdf`) or wrong. Decide what each document is from its heading, course code, date, numbering and printed marks. `scan.py docs` prints these as IDENTIFY hints.
   - **Kind:** exam, practice, tutorial, assignment, book or other.
   - **Title and date:** only as printed. Never invent a missing title or date.
+  - **Name:** what the slides show for it. It is the file name when that is meaningful (`23-24 Sem 1 Part A Ques`); give a short `name=` (at most 32 characters, unique) when the file name is meaningless or shared by several sources (`Tutorial 3`, `2024 Final`).
   - **Made for this course or not:** a book or another course's material is not.
   - **Answer file:** which file holds its answers.
   - Accept a pairing of a source with an answer file only when at least two independent signals agree, for example the title, the date, the question numbers and marks, or an answer that quotes its question. Record every doubt in `unsure=`; the final reply lists them.
 - **R4. Write each question once, with every place it was asked.**
   - Two places are the same question when they set the same task on the same data. A changed number, item or condition makes a different question, which goes on the same topic.
+  - Places are different sources. The sub-parts of one question in one source are one place with one label (`Q3(a–c)`, `1(e–h)`), or separate questions when they set separate tasks. A sub-part asked alone keeps its label (`Q2(b)`, `4(ii)`).
+  - Exercises the slides set ("Practice problems", "Try this", "Prove that …") are questions too. Their source is the deck itself (kind `'slides'`), and each is solved right after its slide.
   - The question slides show the wording of the newest place. The small footer lists every place, newest source first, and where the answer is.
   - Every place counts toward the weightage.
 - **R5. Weight and order by recency.**
@@ -70,6 +74,7 @@ Scripts are in `scripts/`. The libraries are reportlab, pypdf, pdfplumber, openp
 
 **Content**
 - **R6. Type and redraw everything; never paste a scan.** Retype text, including handwriting. Redraw tables, diagrams, timelines, trees and step-by-step working with the elements, in the style of the same kind of element on nearby slides.
+  - A figure is part of the question or answer: a question that shows a graph, circuit or automaton shows it redrawn. `scan.py docs` warns `figure` on a page with a picture that its typed text does not describe, and `build.py` warns `figure` when no question on a page with a `[FIGURE: …]` draws anything.
 - **R7. Keep each question's structure exactly as in its source.** That means the same wording, labels, sub-part order, options, given data and numbers. Tables keep the same rows, columns, headers, merged cells and blank cells; the solution shows the same table filled in. Diagrams keep the same boxes, labels and arrows.
 - **R8. Write every formula in LaTeX between `$...$`.** This covers questions, answers, notes, table cells, diagram labels, idea slides and annotations.
   - No plain-text stand-ins (`x^2`, `a/b`, `sqrt`, `>=`).
@@ -80,11 +85,13 @@ Scripts are in `scripts/`. The libraries are reportlab, pypdf, pdfplumber, openp
   - A question that no answer file answers is solved by AI with the method the slides teach (`by='ai'`).
   - Lines added to an incomplete answer are written with `AI(...)` (`by='key+ai'`).
   - AI work is marked with a small * and a footnote, never in large text.
+  - An AI answer takes the form and depth of the course's own keys. Answer in the form the question asks for: a state diagram for "give a DFA" or "draw", a table only where the keys use one, a proof for "prove". Explain the one idea a student would miss, and say nothing a key would not: no restating the question, no summaries.
 - **R10. Annotate a slide only when a step that an asked question needs is missing (the gap test).** Annotate only if a student who reads this slide alone could not follow a step, reason or result that a question depends on. Free space is never a reason.
   - A note fills that one gap in one to three lines. It does not repeat the slide.
   - Write it with `annotate(...)`; `build.py` places it without covering anything.
   - If no spot fits, an IDEA slide with `idea=[...]` follows the slide instead.
   - A slide gets at most one or two notes, and a deck only a handful.
+  - **The method test.** A topic's solve set may open with a method IDEA slide (`topic(..., method=[...])`) only when its questions share a procedure that the slides spread over several slides or never state, such as the case analysis of a proof technique. A summary of what the slides already say is not a method; most topics have none.
 - **R11. Inserted slides look like their neighbours.** Every inserted slide copies the look of its anchor slide: background, bands, logos, title, body, bullets and table style. Anything the anchor lacks is copied from the nearest slide that has it. This is automatic. Override it with `look()` only when the measured look is wrong.
 - **R12. Recompute every computed answer.** For each number, table of steps or derived value, write a Python check in `checks.py` beside config.py, computed from the question's own data, and compare it with the answer. Build the tables on the slides from the same code, so what is shown is what was checked. A disagreement with the key becomes a note; the key's text stays (R9).
 - **R13. Questions without stated marks get a size, never invented marks.**
@@ -117,6 +124,8 @@ Keep a task list; this is long work. Every command ends with `STATUS: CLEAN` or 
    - Merge repeats (R4).
    - Give each question a topic. A topic needs a name, the slides that teach it (`slides=(first, last)`) and an anchor. A topic the slides do not teach gets `anchor=` = the last slide of its closest chapter.
    - For each question, run `scan.py slides SLIDES.pdf work --suggest "<question text>"`, check the shortlist, and pass the slides outside the topic's range that the question really needs as `taught=[...]`.
+   - List the exercises the slides set: search `work/titles.txt` and the slide text for "exercise", "practice", "try", "homework", "prove that", "show that", "construct", "convert" and the like, and read the hits. Each one the slides do not solve on a later slide becomes a question on a `'slides'` source: `At('deck', 'slide 32', 32)` with `q=None` (the slide itself is the question).
+   - *Done when:* every question of every source, and every unsolved slide exercise, has its `question(...)`.
 6. **Solve.**
    - Transcribe each official answer (R9).
    - Solve the unanswered questions with the slides' method.
@@ -141,12 +150,15 @@ Keep a task list; this is long work. Every command ends with `STATUS: CLEAN` or 
     - every doubt: unsure identifications and pairings, assumed dates or weights, answers that look wrong, unreadable marks, and remaining warnings.
 
 ## Pitfalls
-- A `Diagram`'s nodes must lie inside its area and clear of one another. `--check` names the node that overlaps or sticks out: move it, put its text on two lines with `\n`, or raise `h`.
+- Leave out `at=` in a `Diagram` of an automaton or graph: it is laid out by itself. With `at=` on every node, the nodes must lie inside the area and clear of one another; `--check` names the node that overlaps or sticks out: move it, put its text on two lines with `\n`, or raise `h`.
 - An answer key can count from a different starting point than the question asks, or mislabel sub-parts. Keep the key's text, and say so in a note.
 - An answer whose working stops early: complete it with `AI(...)` lines (`by='key+ai'`).
 - A paper that offers a choice ("answer any four") states a total smaller than the sum of its marks. Then `total=` and the marks-total warning disagree: give the reason in the final reply.
 - If the build warns `glyphs` (no font on the machine can draw a character), write the character in LaTeX or use another one.
 - If the build warns `shaping`, Arabic, Hebrew, Indic or Thai text is drawn as separate letters, left to right. Write those words in transliteration, or tell the person which slides show them.
 - A deck whose bullets are drawn with a symbol font (Wingdings, Symbol, ZapfDingbats) extracts each bullet as an unreadable character, often as a line of its own. Unreadable characters at the start of a line count as bullets, not as garbled text, and a lone bullet is joined to the text beside it.
+- Greek letters and math signs typed in the Symbol font are decoded to Unicode. Wingdings arrows (such as `◊` for ⇒) are not: read such a line in the slide image before you quote it.
+- A `$` in question or answer text starts math. Write `\$` for the character, also inside `Code` lines (for example a PDA's bottom-of-stack marker).
+- The docs scan may list a state name such as `q0` or `q1` as a question number. Drop such entries when you write config.py.
 - Labels that sit side by side on one row (diagram boxes, table-like layouts) are extracted as one text line. To point a note at one of them, give `annotate` a box `(x0, top, x1, bottom)`, not a text.
 - A section slide with a photograph behind its text passes the photograph on to the solve pages that follow it. Register the deck's ordinary look and assign it with `look()` (`references/content.md`).

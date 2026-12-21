@@ -1,5 +1,5 @@
 {
- "built": "2026-12-21 15:25:37",
+ "built": "2026-12-21 20:44:08",
  "inputs": {
   "config": {
    "path": "config.py",
@@ -23,8 +23,8 @@
   }
  },
  "products": {
-  "Supply and demand study slides.pdf": "9c5ca42b5aa016c9",
-  "Supply and demand question index.xlsx": "ae09ce56bd6aa5b9"
+  "Supply and demand study slides.pdf": "9a975fbdf69adaad",
+  "Supply and demand question index.xlsx": "7b95922e7beaa1b7"
  },
  "counts": {
   "slides": 9,

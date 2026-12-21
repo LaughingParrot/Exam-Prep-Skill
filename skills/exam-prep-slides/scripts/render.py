@@ -12,9 +12,11 @@
                Table also split(s, w, room) -> (part, rest) to continue on the next slide.
 4. flow()      lays a list of elements over as many slides as needed.
 """
+import copy
 import math
-from collections import Counter
 import os
+import re
+from collections import Counter
 
 from reportlab.lib.colors import Color, HexColor, black
 from reportlab.lib.enums import TA_CENTER, TA_LEFT
@@ -65,15 +67,16 @@ class P(Paragraph):
     it is wrapped in: an equation wider than that is scaled down to fit, the line height grows to the tallest equation, and the
     first line gets room above it for an equation that rises higher than the font."""
 
-    def __init__(self, text, font, size, color, align=TA_LEFT, indent=0):
-        self.source = (text, font, size, hexstr(color), align, indent)
+    def __init__(self, text, font, size, color, align=TA_LEFT, indent=0, first=0):
+        self.source = (text, font, size, hexstr(color), align, indent, first)
         self._layout(None)
 
     def _layout(self, room):
-        text, font, size, color, align, indent = self.source
+        text, font, size, color, align, indent, first = self.source
         self.room = room
         lead = max(size * 1.22, ts.tallest(text, size, room) + 3)
-        style = ParagraphStyle('p', fontName=font, fontSize=size, leading=lead, textColor=col(color), alignment=align, leftIndent=indent)
+        style = ParagraphStyle('p', fontName=font, fontSize=size, leading=lead, textColor=col(color), alignment=align, leftIndent=indent,
+                               firstLineIndent=first)
         try:
             Paragraph.__init__(self, ts.markup(text, size, color, room), style)
         except ValueError as e:
@@ -113,7 +116,7 @@ BASE = dict(
     page=(720, 540), background=None, background_image=None, rects=[], images=[],
     tfont='Sans', tbold=False, titalic=False, tsize=32, tcolor='#000000', talign='c', ttop=34, tx=None,
     font='Sans', size=18, body='#000000', bullet='•', bcolor='#000000', bullet2='–', b2color='#000000',
-    content_top=95, margin_l=40, margin_r=40, accent='#1F3864', table=DEFAULT_TABLE,
+    content_top=95, margin_l=40, margin_r=40, accent='#1F3864', table=DEFAULT_TABLE, title_right=None, foot_top=None,
 )
 TEMPLATES = {}
 
@@ -146,6 +149,8 @@ def sized(name, page_size):
         k = min(sx, sy)
         TEMPLATES[key] = dict(t, page=tuple(page_size), tsize=t['tsize'] * k, ttop=t['ttop'] * sy, content_top=t['content_top'] * sy,
                               margin_l=t['margin_l'] * sx, margin_r=t['margin_r'] * sx, size=t['size'] * k, tx=t['tx'] * sx if t['tx'] else None,
+                              title_right=t['title_right'] * sx if t['title_right'] else None,
+                              foot_top=t['foot_top'] * sy if t['foot_top'] else None,
                               rects=[(x * sx, y * sy, w * sx, h * sy, c) for x, y, w, h, c in t['rects']],
                               images=[(p, x * sx, y * sy, w * sx, h * sy) for p, x, y, w, h in t['images']])
     return key
@@ -176,26 +181,76 @@ def _background(pdf_path, p, tmp):
         hexc = '#%02X%02X%02X' % common
         return (None if hexc in ('#FFFFFF', '#FEFEFE') else hexc), None
     if any((i['x1'] - i['x0']) * (i['bottom'] - i['top']) > 0.6 * p['w'] * p['h'] for i in p['images']):
-        from pypdf import PdfReader                  # a full-slide picture: take the embedded image itself
-        imgs = PdfReader(pdf_path).pages[p['page'] - 1].images
-        if imgs:
-            best = max(imgs, key=lambda i: len(i.data))
-            path = os.path.join(tmp, f'bg_{p["page"]}{os.path.splitext(best.name)[1] or ".png"}')
-            with open(path, 'wb') as fh:
-                fh.write(best.data)
+        path = _slide_picture(pdf_path, p['page'], tmp)     # a full-slide picture: take the embedded image itself
+        if path:
             return None, path
     return '#%02X%02X%02X' % common, None
 
 
-def _decor(pdf_path, p, tmp, background):
-    """Bands and logos near the top and bottom edges, which slides of one look repeat."""
+_PICTURES = {}
+
+
+def _slide_picture(pdf_path, page_no, tmp):
+    """The background of a slide whose background is a picture, as a PNG; None if it has no picture.
+    With pdfium (which pdfplumber already uses), the slide is drawn without its text and without every object smaller than a quarter of the
+    slide (and every picture smaller than 60% of it), at any depth: what is left is the picture together with anything laid over it
+    (a faded white wash, a tint), as the slide shows it.
+    Without pdfium, the largest embedded picture is taken as it is stored."""
+    key = (os.path.abspath(pdf_path), page_no, tmp)
+    if key in _PICTURES:
+        return _PICTURES[key]
+    path = os.path.join(tmp, f'bg_{page_no}.png')
+    try:
+        import pypdfium2 as pdfium
+        import pypdfium2.raw as raw
+        doc = pdfium.PdfDocument(pdf_path)
+        try:
+            page = doc[page_no - 1]
+            W, H = page.get_size()
+            box = lambda o: o.get_bounds() if hasattr(o, 'get_bounds') else o.get_pos()        # pypdfium2 5 / 4
+            share = lambda o: (lambda b: (b[2] - b[0]) * (b[3] - b[1]))(box(o)) / (W * H)
+            objs = list(page.get_objects(max_depth=8))
+            if not any(o.type == raw.FPDF_PAGEOBJ_IMAGE and share(o) >= 0.6 for o in objs):
+                _PICTURES[key] = None
+                return None
+            # a picture smaller than the background picture is content (a pasted diagram), as is everything small
+            drop = [o for o in objs if o.type != raw.FPDF_PAGEOBJ_FORM and (o.type == raw.FPDF_PAGEOBJ_TEXT or share(o) < 0.25
+                                                                              or (o.type == raw.FPDF_PAGEOBJ_IMAGE and share(o) < 0.6))]
+            for o in reversed(drop):
+                if o.level == 0:
+                    page.remove_obj(o)
+                else:
+                    raw.FPDFFormObj_RemoveObject(o.container.raw, o.raw)
+            page.render(scale=2).to_pil().convert('RGB').save(path)
+        finally:
+            doc.close()
+    except (ImportError, AttributeError):
+        from pypdf import PdfReader
+        imgs = PdfReader(pdf_path).pages[page_no - 1].images
+        if not imgs:
+            _PICTURES[key] = None
+            return None
+        best = max(imgs, key=lambda i: len(i.data))
+        path = os.path.join(tmp, f'bg_{page_no}{os.path.splitext(best.name)[1] or ".png"}')
+        with open(path, 'wb') as fh:
+            fh.write(best.data)
+    _PICTURES[key] = path
+    return path
+
+
+def _decor(pdf_path, p, tmp, background, near=()):
+    """Bands and logos near the top and bottom edges, which slides of one look repeat. A band or small image counts only when a
+    nearby slide (near) has one in the same place: a diagram drawn from small pieces can reach the edge bands too."""
     rects, images = [], []
     top_band, bottom_band = p['h'] * 0.25, p['h'] * 0.85
+    same = lambda i, j: all(abs(i[k] - j[k]) < 3 for k in ('x0', 'top', 'x1', 'bottom'))
     for r in p['rects']:
         w, h = r['x1'] - r['x0'], r['bottom'] - r['top']
-        if r['fill'] and r['fill'] != background and w * h <= 0.5 * p['w'] * p['h'] and (r['bottom'] <= top_band or r['top'] >= bottom_band):
+        if (r['fill'] and r['fill'] != background and w * h <= 0.5 * p['w'] * p['h'] and (r['bottom'] <= top_band or r['top'] >= bottom_band)
+                and (not near or any(same(r, j) for q in near for j in q['rects']))):
             rects.append((r['x0'], r['top'], w, h, r['fill']))
-    small = [i for i in p['images'] if (i['x1'] - i['x0']) * (i['bottom'] - i['top']) < 0.25 * p['w'] * p['h'] and (i['bottom'] <= top_band or i['top'] >= bottom_band)]
+    small = [i for i in p['images'] if (i['x1'] - i['x0']) * (i['bottom'] - i['top']) < 0.25 * p['w'] * p['h'] and (i['bottom'] <= top_band or i['top'] >= bottom_band)
+             and (not near or any(same(i, j) for q in near for j in q['images']))]
     if small:
         dpi = 200
         img, k = _render(pdf_path, p['page'], dpi), dpi / 72
@@ -239,6 +294,70 @@ def _measured(smap, n, test):
     return _nearest(smap, n, lambda q: q['source'] == 'text' and test(q)) or _nearest(smap, n, test)
 
 
+def _ink_right(png, w, h, top, size):
+    """Where a logo baked into a background picture starts, level with the title: the leftmost run of inked columns in the right half
+    of the title band (None if there is none)."""
+    from PIL import Image
+    im = Image.open(png).convert('L')
+    kx, ky = im.width / w, im.height / h
+    band = im.crop((int(w * 0.5 * kx), int(max(0, top - size * 0.2) * ky), im.width, int(min(h, top + size * 1.2) * ky)))
+    px, bw, bh = band.load(), band.width, band.height
+    inked = [sum(px[x, y] < 160 for y in range(bh)) > 0.08 * bh for x in range(bw)]
+    run = max(2, int(4 * kx))
+    for x in range(bw - run):
+        if all(inked[x:x + run]):
+            return w * 0.5 + x / kx
+    return None
+
+
+def _ink_bottom(png, w, h):
+    """Where a band baked into the bottom of a background picture starts: the topmost row in the lowest 15% of the page that is
+    coloured or dark across more than 40% of its width (None if there is none)."""
+    from PIL import Image
+    im = Image.open(png).convert('RGB')
+    ky = im.height / h
+    y0 = int(im.height * 0.85)
+    px = im.load()
+    step = max(1, im.width // 400)
+    cols = range(0, im.width, step)
+    for y in range(y0, im.height):
+        inked = sum(1 for x in cols if min(px[x, y]) < 180 or max(px[x, y]) - min(px[x, y]) > 80)
+        if inked > 0.4 * len(cols):
+            return y / ky
+    return None
+
+
+_USUAL = {}
+
+
+def _usual_title(smap):
+    """A test for a title in the deck's most common title style (font, size and height on the page); every title passes when
+    the deck has no measured titles."""
+    if smap.pdf not in _USUAL:
+        votes = Counter((q['title']['font'], q['title']['italic'], q['title']['bold'], round(q['title']['size']), round(q['title']['top'] / 10))
+                        for q in smap.pages if q['source'] == 'text' and q['kind'] == 'content' and q['title'] and q['title']['size'])
+        if votes:
+            font, italic, bold, size, top = votes.most_common(1)[0][0]
+            _USUAL[smap.pdf] = lambda t: (t['font'] == font and t['italic'] == italic and t['bold'] == bold and abs(t['size'] - size) <= 0.1 * size
+                                          and abs(t['top'] - top * 10) <= 20)
+        else:
+            _USUAL[smap.pdf] = lambda t: True
+    return _USUAL[smap.pdf]
+
+
+def _usual_body(smap):
+    """The deck's most common body text style (font, size, colour) over its measured content slides, or None."""
+    key = ('body', smap.pdf)
+    if key not in _USUAL:
+        weight = Counter()
+        for q in smap.pages:
+            if q['source'] == 'text' and q['kind'] == 'content':
+                for l in _prose(q):
+                    weight[(l['font'], l['size'], l['color'])] += len(l['text'])
+        _USUAL[key] = weight.most_common(1)[0][0] if weight else None
+    return _USUAL[key]
+
+
 def from_map(smap, n, tmp):
     """Template copying slide n's look; anything slide n lacks comes from the nearest slide that has it. Crops go to tmp."""
     name = f'auto:{n}'
@@ -246,7 +365,9 @@ def from_map(smap, n, tmp):
         return name
     p = smap.page(n)
     titled = lambda q: q['title'] and q['title']['size']
-    tsrc = _measured(smap, n, lambda q: titled(q) and (q is p or q['kind'] == 'content'))
+    usual = _usual_title(smap)       # a slide without a real title may have a formula or a caption taken as one: copy the deck's own
+    tsrc = (_measured(smap, n, lambda q: titled(q) and (q is p or q['kind'] == 'content') and usual(q['title']))
+            or _measured(smap, n, lambda q: titled(q) and (q is p or q['kind'] == 'content')))
     bsrc = _measured(smap, n, lambda q: _prose(q) and q['bullets']) or _measured(smap, n, _prose)     # bulleted text, not diagram labels
     look = dict(page=(p['w'], p['h']))
     if tsrc:
@@ -258,8 +379,16 @@ def from_map(smap, n, tmp):
         for l in prose:
             weight[(l['font'], l['size'], l['color'])] += len(l['text'])
         font, size, colour = weight.most_common(1)[0][0]
+        usual = _usual_body(smap)
+        if usual and (font != usual[0] or abs(size - usual[1]) > 0.15 * usual[1]):
+            font, size, colour = usual          # a slide set mostly in a code face or small print does not set the body text
         left = min(l['x0'] for l in prose)
-        look.update(font=font, size=size, body=colour, content_top=min(l['top'] for l in prose), margin_l=max(14, left - 4), margin_r=max(14, left - 4))
+        top = min(l['top'] for l in prose)
+        if tsrc:                    # the measured slide may start its text low (under a picture): start just below the title
+            top = min(top, tsrc['title']['bottom'] + p['h'] * 0.06)
+        if tsrc and tsrc['title']['align'] == 'l':
+            left = min(left, tsrc['title']['x0'])   # body text starts under the title, not at an indented block of the measured slide
+        look.update(font=font, size=size, body=colour, content_top=top, margin_l=max(14, left - 4), margin_r=max(14, left - 4))
     elif tsrc:
         look['content_top'] = tsrc['title']['bottom'] + p['h'] * 0.06
     for level, char, colour in ((0, 'bullet', 'bcolor'), (1, 'bullet2', 'b2color')):
@@ -268,11 +397,17 @@ def from_map(smap, n, tmp):
             b = next(b for b in src['bullets'] if b['level'] == level)
             look.update({char: b['char'], colour: b['color'] or look.get('body', '#000000')})
     bg, bg_img = _background(smap.pdf, p, tmp)
-    rects, images = _decor(smap.pdf, p if p['source'] == 'text' else (_measured(smap, n, lambda q: True)), tmp, bg)   # a picture slide has no drawn bands
+    dsrc = p if p['source'] == 'text' else _measured(smap, n, lambda q: True)          # a picture slide has no drawn bands
+    near = [smap.page(k) for k in range(dsrc['page'] - 4, dsrc['page'] + 5) if 1 <= k <= smap.n and k != dsrc['page']]
+    rects, images = _decor(smap.pdf, dsrc, tmp, bg, near)
     accent = look.get('tcolor', '#1F3864')
     if accent in ('#000000', '#FFFFFF') and rects:
         accent = rects[0][4]
     look.update(background=bg, background_image=bg_img, rects=rects, images=images, accent=accent, table=_table_style(smap, n))
+    if bg_img and 'ttop' in look:
+        look['title_right'] = _ink_right(bg_img, p['w'], p['h'], look['ttop'], look['tsize'])
+    if bg_img:
+        look['foot_top'] = _ink_bottom(bg_img, p['w'], p['h'])
     return register_template(name, **look)
 
 
@@ -325,15 +460,22 @@ class Slide:
         # title: keeps its vertical centre, shrinks until it fits the width
         font = ts.styled(t['tfont'], t['tbold'], t['titalic'])
         left = t['tx'] or t['margin_l']
-        size = fit(self.title, font, t['tsize'], W - left - t['margin_r'], smallest=14 * k)
+        band = (t['ttop'] - t['tsize'] * 0.2, t['ttop'] + t['tsize'] * 1.2)      # a logo level with the title ends its line
+        right = min([x for x, top, w, h, _ in t['rects'] if x > left + W * 0.3 and top < band[1] and top + h > band[0] and h < H * 0.5]
+                    + [x for _, x, top, w, h in t['images'] if x > left + W * 0.3 and top < band[1] and top + h > band[0]],
+                    default=W - t['margin_r'] + 8 * k) - 8 * k
+        if t['title_right']:
+            right = min(right, t['title_right'] - 8 * k)
+        size = fit(self.title, font, t['tsize'], right - left, smallest=14 * k)
         base = H - (t['ttop'] + t['tsize'] * 0.5) - size * 0.35
         tw = ts.width(self.title, font, size)
-        tx = W / 2 - tw / 2 if t['talign'] == 'c' else (W - t['margin_r'] - tw if t['talign'] == 'r' else left)
+        tx = (left + right) / 2 - tw / 2 if t['talign'] == 'c' else (right - tw if t['talign'] == 'r' else left)
         c.setFillColor(col(t['tcolor']))
         ts.draw(c, tx, base, self.title, font, size, hexstr(t['tcolor']))
 
         # footer lines (sources), bottom-up, just above any bottom band copied from the deck; the footnote above them
         bottom = [top for _, top, _, _, _ in t['rects'] if top > H * 0.85] + [top for _, _, top, _, _ in t['images'] if top > H * 0.85]
+        bottom += [t['foot_top']] if t['foot_top'] else []
         y = (H - min(bottom) + 3) if bottom else 8 * k
         fs, room, ink = FOOTER_SIZE * k, W - 60 * k, readable(FOOTER_INK, self.ground, 4.5)
         c.setFillColor(col(ink))
@@ -367,18 +509,45 @@ class El:
         return None
 
 
+_ENUM = r'(?:[A-Za-z]|[ivx]{1,5}|[IVX]{1,5}|\d{1,3}(?:\.\d{1,3})*)'
+MARKER = re.compile(r'(?:[(\[（]\s*' + _ENUM + r'\s*[)\]）]|' + _ENUM + r'[.)．、]|[\u2460-\u24ff\u2776-\u2793]|[一二三四五六七八九十]+[、．.])(?=\s|$)')
+
+
+def marker(text):
+    """The list marker a text starts with, as printed ('(a)', 'ii.', '3)', '①', '二、'), or ''. Markup tags are skipped."""
+    m = MARKER.match(re.sub(r'<[^>]*>', '', text).lstrip())
+    return m.group() if m else ''
+
+
 class Text(El):
-    """A paragraph. size=None uses the deck's body size. bullet=True draws the deck's bullet of level lvl (0 or 1).
-    ai=True marks a line completed by AI (it ends with a superscript *)."""
+    """A paragraph. size=None uses the deck's body size. bullet=True draws the deck's bullet of level lvl (0 or 1), unless the text
+    starts with its own list marker ('(a)', 'ii.', '3)'): the marker then stands in the bullet's place and wrapped lines hang under
+    the text after it, so an option is never marked twice. ai=True marks a line completed by AI (it ends with a superscript *)."""
+
+    HANG = 20               # indent of a bullet's text
 
     def __init__(self, text, size=None, bold=False, italic=False, color=None, bullet=False, lvl=0, indent=0, after=4, align='l', ai=False):
+        if not isinstance(text, str):
+            raise UserError(f'a text element needs a string, got {text!r:.80}')
         self.text = text + ('<super>*</super>' if ai else '')
         self.size, self.bold, self.italic, self.color, self.bullet, self.lvl = size, bold, italic, color, bullet, lvl
         self.indent, self.after, self.align, self.ai = indent, after, align, ai
+        self.marker = marker(text) if bullet else ''
+
+    def prefixed(self, markup):
+        """A copy that starts with `markup` (a question's label), drawn in this element's style."""
+        new = copy.copy(self)
+        new.text = markup + self.text
+        new.marker = ''
+        return new
 
     def _para(self, s):
-        left = self.indent + self.lvl * 24 + (20 if self.bullet else 0)
-        return P(self.text, s.font_for(self.bold, self.italic), self.size or s.size, self.color or s.body, TA_CENTER if self.align == 'c' else TA_LEFT, left)
+        size, font = self.size or s.size, s.font_for(self.bold, self.italic)
+        left, first = self.indent + self.lvl * 24 + (self.HANG if self.bullet else 0), 0
+        if self.marker:                       # the marker hangs where the bullet would be; wrapped lines align after it
+            hang = min(max(self.HANG, ts.width(self.marker + ' ', font, size)), 3 * self.HANG)
+            left, first = self.indent + self.lvl * 24 + 2 + hang, -hang
+        return P(self.text, font, size, self.color or s.body, TA_CENTER if self.align == 'c' else TA_LEFT, left, first)
 
     def height(self, s, w):
         return self._para(s).wrap(w, 10000)[1] + self.after
@@ -387,7 +556,7 @@ class Text(El):
         p = self._para(s)
         h = p.wrap(w, 10000)[1]
         p.drawOn(s.c, x, y - h)
-        if self.bullet:
+        if self.bullet and not self.marker:
             first = self.lvl == 0
             ch = s.t['bullet'] if first else s.t['bullet2']
             size = self.size or s.size
@@ -395,6 +564,11 @@ class Text(El):
             s.c.setFillColor(col(ink))
             ts.draw(s.c, x + self.indent + self.lvl * 24 + 2, y - size * 0.95, ch, 'Sans', size * (0.7 if ch in '●■' else 1), ink)
         return h + self.after
+
+
+def _heading(e):
+    """A bold paragraph that is not a bullet: a sub-heading, which belongs with the element after it."""
+    return isinstance(e, Text) and e.bold and not e.bullet
 
 
 class Note(El):
@@ -615,6 +789,30 @@ class Columns(El):
         a, b = self._ws(w)
         return max(sum(e.height(s, a) for e in self.left), sum(e.height(s, b) for e in self.right))
 
+    @staticmethod
+    def _take(els, s, w, room):
+        """(head, tail) of a column: the elements that fit in room, the last of them split when it can be."""
+        used = 0
+        for i, e in enumerate(els):
+            h = e.height(s, w)
+            if used + h <= room + 0.5:
+                used += h
+                continue
+            parts = e.split(s, w, room - used)
+            head, tail = (els[:i] + [parts[0]], [parts[1]] + els[i + 1:]) if parts else (els[:i], els[i:])
+            while head and _heading(head[-1]):            # a heading stays with what it heads
+                tail.insert(0, head.pop())
+            return head, tail
+        return els, []
+
+    def split(self, s, w, room):
+        """Both columns cut at the same height: what fits stays on this slide, the rest continues side by side on the next."""
+        a, b = self._ws(w)
+        (lh, lt), (rh, rt) = self._take(self.left, s, a, room), self._take(self.right, s, b, room)
+        if not (lh or rh) or not (lt or rt) or (self.left and not lh) or (self.right and not rh):
+            return None                                   # the two columns move on together, never one ahead of the other
+        return Columns(lh, rh, self.share, self.gap), Columns(lt, rt, self.share, self.gap)
+
     def draw(self, s, x, y, w):
         a, b = self._ws(w)
         yy = y
@@ -627,39 +825,161 @@ class Columns(El):
 
 
 class Diagram(El):
-    """Boxes and arrows: flowcharts, trees, graphs, timelines, cycles.
-      nodes  {id: dict(at=(x, y), text='...', shape='box'|'round'|'circle'|'diamond'|'ellipse'|'none', w=, h=, fill='#hex', bold=False)}
-             at = centre, from 0 to 1 across and down the diagram's area; text='' stays blank, as in the source
-      edges  [(a, b)] or [(a, b, label)] or dict(a=, b=, label=, dashed=False, color=)
-      h      height in logical points; it must contain every node.  size  text size.  title  caption above."""
+    """Boxes and arrows: flowcharts, trees, graphs, timelines, cycles, state diagrams.
+      nodes  {id: dict(at=(x, y), text='...', shape='box'|'round'|'circle'|'diamond'|'ellipse'|'none', w=, h=, fill='#hex', bold=False,
+                       double=False, start=None)}
+             at = centre, from 0 to 1 across and down the diagram's area; text='' stays blank, as in the source.
+             Give at= for every node, or for none: then the nodes are laid out by themselves (_auto), in columns by their distance
+             from the start node along the edges, left to right; a long chain continues in a second band, right to left.
+             double=True draws a second outline inside (an accepting state); start='left'|'top'|'right'|'bottom' draws an
+             entry arrow from that side (a start state)
+      edges  [(a, b)] or [(a, b, label)] or dict(a=, b=, label=, dashed=False, color=, bend=0, side='top', arrow=True)
+             arrow=False draws a plain line (an undirected graph); a label may have several lines (\n).
+             Edges between the same two nodes in the same direction and style are drawn once, their labels joined ('0, 1').
+             a == b draws a self-loop on the node's side (default top; in a laid-out diagram, the side away from its neighbours);
+             bend curves the edge (points, + to the left of the direction a -> b). Without bend, an edge whose reverse edge also
+             exists bends by itself, so the two stay apart, and an edge that would cross another node curves around it.
+      h      height in logical points; it must contain every node and loop (a laid-out diagram takes the height it needs, at least h).
+      size   text size.  title  caption above."""
 
     SHAPES = ('box', 'round', 'circle', 'diamond', 'ellipse', 'none')
+    SLACK = 4           # points a box may pass the area's edge or touch another box
+    LOOP = 22           # how far a self-loop reaches out of its node
+    SIDES = {'top': (0, 1), 'bottom': (0, -1), 'left': (-1, 0), 'right': (1, 0)}
+    COLUMN = 80         # least width of a column of a laid-out diagram
+    ROW = 78            # height of a row of a laid-out diagram
+    STYLE = ('dashed', 'color', 'bend', 'side', 'arrow')
 
-    def __init__(self, nodes, edges=(), h=200, size=11, title=None):
-        if not (isinstance(nodes, dict) and nodes):
+    def __init__(self, nodes, edges=(), h=None, size=11, title=None):
+        if not (isinstance(nodes, dict) and nodes and all(isinstance(nd, dict) for nd in nodes.values())):
             raise UserError('Diagram: nodes must be a non-empty {id: dict(at=(x, y), text=...)}')
+        placed = [n for n, nd in nodes.items() if 'at' in nd]
+        if placed and len(placed) != len(nodes):
+            raise UserError(f'Diagram: give at=(x, y) for every node or for none (then they are laid out by themselves); '
+                            f'missing for {[n for n in nodes if n not in placed][:5]}')
         for n, nd in nodes.items():
-            at = nd.get('at') if isinstance(nd, dict) else None
-            if not (isinstance(at, (list, tuple)) and len(at) == 2 and all(isinstance(v, (int, float)) and 0 <= v <= 1 for v in at)):
+            at = nd.get('at')
+            if placed and not (isinstance(at, (list, tuple)) and len(at) == 2 and all(isinstance(v, (int, float)) and 0 <= v <= 1 for v in at)):
                 raise UserError(f'Diagram: node {n!r} needs at=(x, y) with x and y from 0 to 1, got {at!r}')
             if nd.get('shape', 'box') not in self.SHAPES:
                 raise UserError(f'Diagram: node {n!r}: shape must be one of {self.SHAPES}, got {nd.get("shape")!r}')
-        self.nodes, self.h, self.size, self.title = nodes, h, size, title
-        self.edges = []
+            if nd.get('start') is not None and nd['start'] not in self.SIDES:
+                raise UserError(f'Diagram: node {n!r}: start must be one of {tuple(self.SIDES)}, got {nd["start"]!r}')
+        if h is not None and not (isinstance(h, (int, float)) and h > 0):
+            raise UserError(f'Diagram: h must be a height in points, got {h!r}')
+        self.nodes, self.size, self.title = nodes, size, title
+        self.auto = not placed
+        self.h = h if h is not None else (0 if self.auto else 200)
+        self.edges, merged, parts = [], {}, {}
         for e in edges:
-            e = e if isinstance(e, dict) else dict(a=e[0], b=e[1], label=e[2] if len(e) > 2 else '') if isinstance(e, (list, tuple)) and len(e) >= 2 else None
+            e = dict(e) if isinstance(e, dict) else dict(a=e[0], b=e[1], label=e[2] if len(e) > 2 else '') if isinstance(e, (list, tuple)) and len(e) >= 2 else None
             if e is None or e.get('a') not in nodes or e.get('b') not in nodes:
                 raise UserError(f'Diagram: an edge must join two declared nodes ({", ".join(map(repr, nodes))}), got {e!r}')
+            if e.get('side') is not None and e['side'] not in self.SIDES:
+                raise UserError(f'Diagram: edge {e["a"]!r} -> {e["b"]!r}: side must be one of {tuple(self.SIDES)}, got {e["side"]!r}')
+            key = (e['a'], e['b']) + tuple(str(e.get(k)) for k in self.STYLE)
+            if key in merged:                                   # one arrow per pair and style, labels joined
+                labels = parts[key]
+                labels += [str(e['label'])] if e.get('label') else []
+                short = all(len(x) <= 3 and '\n' not in x for x in labels)            # symbols ('0, 1, 2'); longer labels stack
+                merged[key]['label'] = (', ' if short else '\n').join(labels)
+                continue
+            merged[key], parts[key] = e, [str(e['label'])] if e.get('label') else []
             self.edges.append(e)
+        self._cache = {}
+
+    # ---- layout
+
+    def _levels(self):
+        """Columns of the automatic layout: breadth-first distance from the start nodes (those with start=, else those nothing
+        points to, else the first), each column ordered by where the nodes pointing into it sit."""
+        out = {n: [] for n in self.nodes}
+        into = {n: [] for n in self.nodes}
+        for e in self.edges:
+            if e['a'] != e['b']:
+                out[e['a']].append(e['b'])
+                into[e['b']].append(e['a'])
+        roots = [n for n, nd in self.nodes.items() if nd.get('start')] or [n for n in self.nodes if not into[n]] or [next(iter(self.nodes))]
+        level, queue = {}, list(roots)
+        for r in roots:
+            level[r] = 0
+        while True:
+            while queue:
+                n = queue.pop(0)
+                for m in out[n]:
+                    if m not in level:
+                        level[m] = level[n] + 1
+                        queue.append(m)
+            rest = [n for n in self.nodes if n not in level]
+            if not rest:
+                break
+            level[rest[0]] = max(level.values()) + 1                  # an unconnected part starts a new column
+            queue = [rest[0]]
+        cols = [[] for _ in range(max(level.values()) + 1)]
+        for n in self.nodes:
+            cols[level[n]].append(n)
+        for i in range(1, len(cols)):                                 # barycentre ordering, one sweep
+            pos = {n: j for j, n in enumerate(cols[i - 1])}
+            def centre(n, i=i, pos=pos):
+                src = [pos[m] for m in into[n] if m in pos]
+                return sum(src) / len(src) if src else len(pos)
+            cols[i].sort(key=centre)
+        return cols
+
+    def _auto(self, w):
+        """{node: (x, y)} as fractions, the height and {node: default loop side} of the automatic layout for width w."""
+        cols = self._levels()
+        side = self.LOOP + self.size + 6                              # room for a loop or an entry arrow at either end of a row
+        per_band = max(1, min(len(cols), int((w - 2 * side) // self.COLUMN)))
+        bands = [cols[i:i + per_band] for i in range(0, len(cols), per_band)]
+        lines = max([str(e.get('label') or '').count('\n') + 1 for e in self.edges if e['a'] == e['b']] or [0])
+        margin = self.LOOP + lines * (self.size + 1) + 8                # room for a loop and its label above or below a row
+        row = max(self.ROW, 2 * margin + 4)
+        heights = [max(len(c) for c in band) * row for band in bands]
+        h = max(self.h, sum(heights) + 2 * margin + 12 * (len(bands) - 1))
+        at, top = {}, margin
+        for b, band in enumerate(bands):
+            for j, col in enumerate(band):
+                k = j if b % 2 == 0 else per_band - 1 - j            # the next band runs back, so the chain stays short
+                x = (side + (k + 0.5) * (w - 2 * side) / per_band) / w
+                y0 = top + (heights[b] - len(col) * row) / 2
+                for i, n in enumerate(col):
+                    at[n] = (x, (y0 + (i + 0.5) * row) / h)
+            top += heights[b] + 12
+        return at, h, self._loop_sides(at, w, h)
+
+    def _loop_sides(self, at, w, h):
+        """{node: side} for the self-loops of a laid-out diagram: the side farthest, by angle, from the node's other edges
+        (top, then bottom, right and left on a tie)."""
+        out = {}
+        for n in {e['a'] for e in self.edges if e['a'] == e['b']}:
+            others = {e['b'] if e['a'] == n else e['a'] for e in self.edges if n in (e['a'], e['b']) and e['a'] != e['b']}
+            angles = [math.atan2(-(at[m][1] - at[n][1]) * h, (at[m][0] - at[n][0]) * w) for m in others]
+            if self.nodes[n].get('start'):                              # the entry arrow takes its side too
+                angles.append(math.atan2(*reversed(self.SIDES[self.nodes[n]['start']])))
+            gap = lambda a, b: abs((a - b + math.pi) % (2 * math.pi) - math.pi)
+            out[n] = max(('top', 'bottom', 'right', 'left'),
+                         key=lambda sd: min([gap(math.atan2(*reversed(self.SIDES[sd])), a) for a in angles] or [math.pi]))
+        return out
+
+    def _geometry(self, w):
+        """(positions, height, default loop sides) for width w."""
+        key = round(w, 1)
+        if key not in self._cache:
+            self._cache[key] = self._auto(w) if self.auto else ({n: tuple(nd['at']) for n, nd in self.nodes.items()}, self.h, {})
+        return self._cache[key]
+
+    def _side(self, e, sides):
+        return e.get('side') or sides.get(e['a'], 'top')
 
     def height(self, s, w):
-        return self.h + 6 + (self.size + 14 if self.title else 0)
+        return self._geometry(w)[1] + 6 + (self.size + 14 if self.title else 0)
 
-    def _box(self, s, n, x, y, w):
+    def _box(self, s, n, x, y, w, at, h):
         """(centre x, centre y, half width, half height, shape) of a node."""
         nd = self.nodes[n]
-        lines = str(nd.get('text', '')).split('\n')
-        cx, cy, shape = x + nd['at'][0] * w, y - nd['at'][1] * self.h, nd.get('shape', 'box')
+        lines = str(nd.get('text', n if self.auto else '')).split('\n')
+        cx, cy, shape = x + at[n][0] * w, y - at[n][1] * h, nd.get('shape', 'circle' if self.auto else 'box')
         bw = nd.get('w') or max(36, max(ts.width(t, s.font_for(), self.size) for t in lines) + 16)
         bh = nd.get('h') or max(24, len(lines) * self.size * 1.25 + 10)
         if shape == 'diamond':
@@ -668,21 +988,26 @@ class Diagram(El):
             bw = bh = max(bw, bh)
         return cx, cy, bw / 2, bh / 2, shape
 
-    SLACK = 4           # points a box may pass the area's edge or touch another box
-
-    def _fits(self, boxes, x, y, w):
+    def _fits(self, boxes, x, y, w, h, sides):
         """Every box inside the diagram's area and clear of the others; build.py --check reports this with the config line."""
         k = self.SLACK
+        loops = {}
+        for e in self.edges:
+            if e['a'] == e['b']:
+                loops.setdefault(e['a'], set()).add(self._side(e, sides))
+        hint = 'give fewer states per row, shorten their text, or a wider area' if self.auto else 'move it inward, shorten its text (a line break is \\n), or raise h'
         for n, (cx, cy, hw, hh, _) in boxes.items():
-            if cx - hw < x - k or cx + hw > x + w + k or cy + hh > y + k or cy - hh < y - self.h - k:
-                raise UserError(f'Diagram: node {n!r} does not fit in the diagram ({w:.0f} x {self.h:.0f} pt): move it inward, shorten its text '
-                                f'(a line break is \\n), or raise h')
+            out = {sd: (self.LOOP + self.size if sd in loops.get(n, ()) else 0) for sd in ('top', 'bottom', 'left', 'right')}
+            if (cx - hw - out['left'] < x - k or cx + hw + out['right'] > x + w + k or cy + hh + out['top'] > y + k
+                    or cy - hh - out['bottom'] < y - h - k):
+                raise UserError(f'Diagram: node {n!r} does not fit in the diagram ({w:.0f} x {h:.0f} pt): {hint}')
         ids = list(boxes)
         for i, a in enumerate(ids):
             for b in ids[i + 1:]:
                 (ax, ay, aw, ah, _), (bx, by, bw, bh, _) = boxes[a], boxes[b]
                 if abs(ax - bx) < aw + bw - k and abs(ay - by) < ah + bh - k:
-                    raise UserError(f'Diagram: nodes {a!r} and {b!r} overlap: move them apart, or shorten their text (a line break is \\n)')
+                    raise UserError(f'Diagram: nodes {a!r} and {b!r} overlap: ' + ('shorten their text, or give the diagram more width' if self.auto else
+                                    'move them apart, or shorten their text (a line break is \\n)'))
 
     @staticmethod
     def _edge_point(box, toward):
@@ -699,6 +1024,93 @@ class Diagram(El):
             t = min(hw / abs(dx) if dx else 1e9, hh / abs(dy) if dy else 1e9)
         return cx + dx * t, cy + dy * t
 
+    def _curve(self, a, b, bend):
+        """(start, control 1, control 2, end, label point) of the edge from box a to box b, curved by bend."""
+        ax, ay, bx, by = a[0], a[1], b[0], b[1]
+        dx, dy = bx - ax, by - ay
+        ln = math.hypot(dx, dy) or 1
+        nx, ny = -dy / ln, dx / ln                                     # the left normal of a -> b
+        mid = ((ax + bx) / 2 + nx * bend * 2, (ay + by) / 2 + ny * bend * 2)
+        p0, p3 = self._edge_point(a, mid if bend else b[:2]), self._edge_point(b, mid if bend else a[:2])
+        c1 = (p0[0] + (mid[0] - p0[0]) * 0.66, p0[1] + (mid[1] - p0[1]) * 0.66)
+        c2 = (p3[0] + (mid[0] - p3[0]) * 0.66, p3[1] + (mid[1] - p3[1]) * 0.66)
+        off = math.copysign(min(abs(bend) * 0.5, 8), bend)           # a curved edge's label sits just outside its curve's middle
+        lab = ((p0[0] + 3 * c1[0] + 3 * c2[0] + p3[0]) / 8 + nx * off, (p0[1] + 3 * c1[1] + 3 * c2[1] + p3[1]) / 8 + ny * off)
+        return p0, c1, c2, p3, lab
+
+    @staticmethod
+    def _cost(curve, boxes, skip, area):
+        """(nodes passed through, how far the curve leaves the diagram's area) of an edge's curve, sampled along it."""
+        p0, c1, c2, p3, _ = curve
+        x0, y0, x1, y1 = area
+        hits, out = set(), 0.0
+        for i in range(1, 20):
+            t = i / 20
+            u = 1 - t
+            px = u ** 3 * p0[0] + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t ** 3 * p3[0]
+            py = u ** 3 * p0[1] + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t ** 3 * p3[1]
+            out = max(out, x0 - px, px - x1, y0 - py, py - y1)
+            hits |= {n for n, (cx, cy, hw, hh, _) in boxes.items() if n not in skip and abs(px - cx) < hw + 3 and abs(py - cy) < hh + 3}
+        return len(hits), out
+
+    def _route(self, e, boxes, pairs, area):
+        """The curve of an edge between two nodes: its own bend; else apart from its reverse edge; else straight, or curved just
+        enough to pass around the nodes in its way. When every bend meets a node, the one passing through the fewest nodes and
+        then staying closest to the diagram's area (x0, y0, x1, y1) is taken."""
+        a, b = boxes[e['a']], boxes[e['b']]
+        if e.get('bend') is not None:
+            return self._curve(a, b, e['bend'])
+        first = 16 if (e['b'], e['a']) in pairs else 0
+        best = None
+        for bend in (first, first + 18, -first - 18, first + 36, -first - 36, first + 60, -first - 60, first + 90, -first - 90):
+            curve = self._curve(a, b, bend)
+            hits, out = self._cost(curve, boxes, (e['a'], e['b']), area)
+            if not hits and out <= 0:
+                return curve
+            score = (hits, max(out, 0))
+            if best is None or score < best[0]:
+                best = (score, curve)
+        return best[1]
+
+    # ---- drawing
+
+    def _label_box(self, s, at, lines, grow='centre'):
+        """(x0, y0, x1, y1, baseline of the first line) of an edge label at `at`. Several lines stack around it, or away from the node
+        for a loop's label (grow = the loop's side: 'top' stacks upward, 'bottom' downward)."""
+        size, lead = self.size - 1, self.size + 1
+        mx, my = at
+        extra = (len(lines) - 1) * lead
+        top = {'top': my + extra, 'bottom': my}.get(grow, my + extra / 2)
+        lw = max(ts.width(t, s.font_for(), size) for t in lines)
+        y0 = top - extra - 4
+        return mx - lw / 2 - 2, y0, mx + lw / 2 + 2, y0 + len(lines) * lead, top
+
+    def _label(self, s, at, lines, ink, grow='centre'):
+        """An edge label on the background colour at `at` (see _label_box)."""
+        c, size, lead = s.c, self.size - 1, self.size + 1
+        x0, y0, x1, y1, top = self._label_box(s, at, lines, grow)
+        c.setFillColor(col(s.ground))
+        c.rect(x0, y0, x1 - x0, y1 - y0, stroke=0, fill=1)
+        ink = readable(ink, s.ground)
+        c.setFillColor(col(ink))
+        for i, t in enumerate(lines):
+            ts.draw(c, at[0], top - i * lead - 1, t, s.font_for(), size, hexstr(ink), 'c')
+
+    def _free_spot(self, s, lab, curve, lines, taken):
+        """Where an edge label goes: its usual point, else the first point further along the curve whose box overlaps no label or
+        node already there (labels of edges that fan out of one node would otherwise sit on each other)."""
+        p0, c1, c2, p3 = curve
+        def at(t):
+            u = 1 - t
+            return tuple(u ** 3 * p0[i] + 3 * u * u * t * c1[i] + 3 * u * t * t * c2[i] + t ** 3 * p3[i] for i in (0, 1))
+        def clear(pt):
+            x0, y0, x1, y1, _ = self._label_box(s, pt, lines)
+            return not any(x0 < b[2] and b[0] < x1 and y0 < b[3] and b[1] < y1 for b in taken)
+        for pt in [lab] + [at(t) for t in (0.35, 0.65, 0.25, 0.75)]:
+            if clear(pt):
+                return pt
+        return lab
+
     def draw(self, s, x, y, w):
         c = s.c
         if self.title:
@@ -706,33 +1118,58 @@ class Diagram(El):
             c.setFillColor(col(accent))
             ts.draw(c, x, y - self.size - 2, self.title, s.font_for(bold=True), self.size + 2, accent)
             y -= self.size + 14
-        boxes = {n: self._box(s, n, x, y, w) for n in self.nodes}
-        self._fits(boxes, x, y, w)
-        for e in self.edges:
-            a, b = boxes[e['a']], boxes[e['b']]
-            (x1, y1), (x2, y2) = self._edge_point(a, b[:2]), self._edge_point(b, a[:2])
+        at, h, sides = self._geometry(w)
+        boxes = {n: self._box(s, n, x, y, w, at, h) for n in self.nodes}
+        self._fits(boxes, x, y, w, h, sides)
+        pairs = {(e['a'], e['b']) for e in self.edges}
+        labels, taken = [], [(cx - hw, cy - hh, cx + hw, cy + hh) for cx, cy, hw, hh, _ in boxes.values()]
+        for e in sorted(self.edges, key=lambda e: e['a'] != e['b']):   # loops first: their labels have fixed places
             ink = e.get('color') or s.body
             c.setStrokeColor(col(ink))
             c.setFillColor(col(ink))
             c.setLineWidth(1)
             c.setDash(4, 3) if e.get('dashed') else c.setDash()
-            c.line(x1, y1, x2, y2)
+            if e['a'] == e['b']:                                       # self-loop: a small arc out of one side of the node
+                a = boxes[e['a']]
+                cx, cy, hw, hh, _ = a
+                ux, uy = self.SIDES[self._side(e, sides)]
+                vx, vy = -uy, ux
+                r = hh if uy else hw
+                p0 = self._edge_point(a, (cx + ux * r + vx * 7, cy + uy * r + vy * 7))
+                p3 = self._edge_point(a, (cx + ux * r - vx * 7, cy + uy * r - vy * 7))
+                reach = r + self.LOOP
+                c1 = (cx + ux * reach + vx * 16, cy + uy * reach + vy * 16)
+                c2 = (cx + ux * reach - vx * 16, cy + uy * reach - vy * 16)
+                half = ts.width(max(str(e.get('label') or '').split('\n'), key=len), s.font_for(), self.size - 1) / 2 + 3 if ux else 0
+                lab = (cx + ux * (reach + half), cy + uy * (reach - 2) - (self.size if uy < 0 else 0) - (self.size * 0.35 if ux else 0))
+            else:
+                p0, c1, c2, p3, lab = self._route(e, boxes, pairs, (x, y - h, x + w, y))
+                if e.get('label'):
+                    lab = self._free_spot(s, lab, (p0, c1, c2, p3), str(e['label']).split('\n'), taken)
+            path = c.beginPath()
+            path.moveTo(*p0)
+            path.curveTo(*c1, *c2, *p3)
+            c.drawPath(path, stroke=1, fill=0)
             c.setDash()
-            ang = math.atan2(y2 - y1, x2 - x1)
-            head = c.beginPath()
-            head.moveTo(x2, y2)
-            head.lineTo(x2 - 8 * math.cos(ang - 0.35), y2 - 8 * math.sin(ang - 0.35))
-            head.lineTo(x2 - 8 * math.cos(ang + 0.35), y2 - 8 * math.sin(ang + 0.35))
-            head.close()
-            c.drawPath(head, stroke=0, fill=1)
+            if e.get('arrow', True):
+                _arrowhead(c, p3, math.atan2(p3[1] - c2[1], p3[0] - c2[0]))
             if e.get('label'):
-                mx, my = (x1 + x2) / 2, (y1 + y2) / 2
-                lw = ts.width(e['label'], s.font_for(), self.size - 1)
-                c.setFillColor(col(s.ground))
-                c.rect(mx - lw / 2 - 2, my - 4, lw + 4, self.size + 1, stroke=0, fill=1)
-                ink = readable(ink, s.ground)
-                c.setFillColor(col(ink))
-                ts.draw(c, mx, my - 1, e['label'], s.font_for(), self.size - 1, hexstr(ink), 'c')
+                grow = self._side(e, sides) if e['a'] == e['b'] else 'centre'
+                labels.append((lab, str(e['label']).split('\n'), ink, grow))
+                taken.append(self._label_box(s, lab, labels[-1][1], grow)[:4])
+        for lab, lines, ink, grow in labels:                            # labels last, so no later edge is drawn over one
+            self._label(s, lab, lines, ink, grow)
+        for n, (cx, cy, hw, hh, shape) in boxes.items():                # entry arrows of start states
+            side = self.nodes[n].get('start')
+            if side:
+                ux, uy = self.SIDES[side]
+                r = hh if uy else hw
+                tip = (cx + ux * r, cy + uy * r)
+                tail = (tip[0] + ux * 22, tip[1] + uy * 22)
+                c.setStrokeColor(col(s.body))
+                c.setFillColor(col(s.body))
+                c.line(*tail, *tip)
+                _arrowhead(c, tip, math.atan2(tip[1] - tail[1], tip[0] - tail[0]))
         for n, (cx, cy, hw, hh, shape) in boxes.items():
             nd = self.nodes[n]
             fill = nd.get('fill') or s.ground                # the deck's own boxes sit on its background, outlined in its accent
@@ -741,10 +1178,14 @@ class Diagram(El):
             c.setLineWidth(1)
             if shape == 'box':
                 c.rect(cx - hw, cy - hh, 2 * hw, 2 * hh, stroke=1, fill=1)
+                if nd.get('double'):
+                    c.rect(cx - hw + 3, cy - hh + 3, 2 * hw - 6, 2 * hh - 6, stroke=1, fill=0)
             elif shape == 'round':
                 c.roundRect(cx - hw, cy - hh, 2 * hw, 2 * hh, min(hh, 10), stroke=1, fill=1)
             elif shape in ('circle', 'ellipse'):
                 c.ellipse(cx - hw, cy - hh, cx + hw, cy + hh, stroke=1, fill=1)
+                if nd.get('double'):
+                    c.ellipse(cx - hw + 3, cy - hh + 3, cx + hw - 3, cy + hh - 3, stroke=1, fill=0)
             elif shape == 'diamond':
                 p = c.beginPath()
                 p.moveTo(cx, cy + hh)
@@ -753,7 +1194,7 @@ class Diagram(El):
                 p.lineTo(cx - hw, cy)
                 p.close()
                 c.drawPath(p, stroke=1, fill=1)
-            lines = str(nd.get('text', '')).split('\n')
+            lines = str(nd.get('text', n if self.auto else '')).split('\n')
             ink, font = readable(nd.get('color') or s.body, fill), s.font_for(bold=nd.get('bold', False))
             c.setFillColor(col(ink))
             top = cy + (len(lines) - 1) * self.size * 0.62
@@ -762,7 +1203,36 @@ class Diagram(El):
         return self.height(s, w)
 
 
+def _arrowhead(c, tip, ang):
+    head = c.beginPath()
+    head.moveTo(*tip)
+    head.lineTo(tip[0] - 8 * math.cos(ang - 0.35), tip[1] - 8 * math.sin(ang - 0.35))
+    head.lineTo(tip[0] - 8 * math.cos(ang + 0.35), tip[1] - 8 * math.sin(ang + 0.35))
+    head.close()
+    c.drawPath(head, stroke=0, fill=1)
+
+
 # ---------------------------------------------------------------------------------------------------- 4. page flow
+
+SHRINK = 0.75         # an element that cannot split and misses the room left by at most this share is scaled into it
+LEAD_IN = 80          # points: short paragraphs between a heading and a figure belong with both
+
+
+def _keeps(s, w, queue):
+    """Whether the heading queue[0] may stay at the foot of this slide: what it heads must start here too. It heads the next
+    element, or – when short paragraphs lead in to a figure, table or code – those paragraphs and that element together."""
+    h, i = queue[0].height(s, w), 1
+    lead = 0.0
+    while i < len(queue) and isinstance(queue[i], Text) and not _heading(queue[i]) and lead + queue[i].height(s, w) <= LEAD_IN:
+        lead += queue[i].height(s, w)
+        i += 1
+    if i >= len(queue) or isinstance(queue[i], Break) or isinstance(queue[i], Text) or i == 1:
+        i, lead = 1, 0.0                                 # no figure after a short lead-in: the heading keeps with the next element
+    if i >= len(queue) or isinstance(queue[i], Break):
+        return True
+    nxt, room = queue[i], s.room() - h - lead
+    return nxt.height(s, w) * SHRINK <= room + 0.5 or nxt.split(s, w, room) is not None      # flow() scales a near fit into the room
+
 
 def flow(c, tpl, title, elements, footer=(), footnote=None):
     """Lay the elements on as many slides as needed; slides after the first get ' (contd.)'. Returns the slide count.
@@ -780,6 +1250,8 @@ def flow(c, tpl, title, elements, footer=(), footnote=None):
                     break
                 continue
             h = e.height(s, w)
+            if placed and _heading(e) and not _keeps(s, w, queue):
+                break                                    # a heading at the foot of a slide moves on with what it heads
             if h <= s.room() + 0.5:
                 s.y -= e.draw(s, s.x0, s.y, w)
                 queue.pop(0)
@@ -789,7 +1261,7 @@ def flow(c, tpl, title, elements, footer=(), footnote=None):
             if parts:
                 s.y -= parts[0].draw(s, s.x0, s.y, w)
                 queue[0] = parts[1]
-            elif placed == 0:
+            elif placed == 0 or s.room() / h >= SHRINK:   # alone on its slide, or only a little too tall: scaled down to fit here
                 k = s.room() / h
                 c.saveState()
                 c.translate(s.x0, s.y)

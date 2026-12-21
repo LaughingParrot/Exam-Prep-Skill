@@ -38,9 +38,37 @@ from typeset import family_of
 # ---------------------------------------------------------------------------------------------------- 1. helpers
 
 TITLE_ZONE, EDGE_ZONE = 0.33, 0.08      # the title is looked for in the top third; running headers and footers in the outer 8 %
+FIGURE_SHARE, FIGURE_SHAPES = 0.02, 6   # pictures covering 2 % of a slide or a page, or 6 drawn shapes, between its edges, are a figure
+REPEATED = 3                            # a line printed on this many slides is the deck's boilerplate (course name, instructor, footer)
+REPEATED_LINES = 3                      # a cover slide prints at least this many boilerplate lines
+SPREAD = 10                             # ... that recur together this many slides apart (a slide built up step by step repeats lines nearby)
 BULLETS = '•●○◦▪■□►▸➢➤✓✔-–—*·'
 UNREADABLE = r'\(cid:\d+\)|[\ufffd\ue000-\uf8ff\U000f0000-\U0010fffd]'   # glyphs with no text: (cid:n), replacement and private-use characters
 LEAD_UNREADABLE = re.compile(r'^\s*(?:' + UNREADABLE + r')\s*', re.M)           # one at the start of a line is a bullet drawn with a symbol font
+# The Symbol font (Windows "Symbol", "SymbolMT") places its glyphs at U+F020-U+F0FF: Greek, maths and arrows. Decoded with the
+# Adobe Symbol encoding, a slide's Σ, δ, ∈, ⊆, → read as themselves instead of as unreadable private-use characters.
+_SYM_GREEK = dict(zip('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz',
+                      'ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖαβχδεφγηιϕκλμνοπθρστυϖωξψζ'))
+_SYM_OTHER = {0x22: '∀', 0x24: '∃', 0x27: '∋', 0x2A: '∗', 0x2D: '−', 0x40: '≅', 0x5C: '∴', 0x5E: '⊥', 0x7E: '∼',
+              0xA1: 'ϒ', 0xA2: '′', 0xA3: '≤', 0xA4: '⁄', 0xA5: '∞', 0xA6: 'ƒ', 0xA7: '♣', 0xA8: '♦', 0xA9: '♥', 0xAA: '♠',
+              0xAB: '↔', 0xAC: '←', 0xAD: '↑', 0xAE: '→', 0xAF: '↓', 0xB0: '°', 0xB1: '±', 0xB2: '″', 0xB3: '≥', 0xB4: '×',
+              0xB5: '∝', 0xB6: '∂', 0xB7: '•', 0xB8: '÷', 0xB9: '≠', 0xBA: '≡', 0xBB: '≈', 0xBC: '…', 0xC0: 'ℵ', 0xC1: 'ℑ',
+              0xC2: 'ℜ', 0xC3: '℘', 0xC4: '⊗', 0xC5: '⊕', 0xC6: '∅', 0xC7: '∩', 0xC8: '∪', 0xC9: '⊃', 0xCA: '⊇', 0xCB: '⊄',
+              0xCC: '⊂', 0xCD: '⊆', 0xCE: '∈', 0xCF: '∉', 0xD0: '∠', 0xD1: '∇', 0xD2: '®', 0xD3: '©', 0xD4: '™', 0xD5: '∏',
+              0xD6: '√', 0xD7: '⋅', 0xD8: '¬', 0xD9: '∧', 0xDA: '∨', 0xDB: '⇔', 0xDC: '⇐', 0xDD: '⇑', 0xDE: '⇒', 0xDF: '⇓',
+              0xE0: '◊', 0xE1: '〈', 0xE5: '∑', 0xF1: '〉', 0xF2: '∫'}
+SYMBOL_FONT = {0xF000 + ord(k): v for k, v in _SYM_GREEK.items()}
+SYMBOL_FONT.update({0xF000 + k: v for k, v in _SYM_OTHER.items()})
+SYMBOL_FONT.update({0xF000 + k: chr(k) for k in b'!#%&()+,./0123456789:;<=>?[]_{|}'})
+
+
+def _symbol_decoded(text, chars):
+    """text with the private-use codes of the Symbol font turned into the characters they show, when chars use that font."""
+    if any('symbol' in ch['fontname'].lower() for ch in chars):
+        return text.translate(SYMBOL_FONT)
+    return text
+
+
 STOP = set('''a an the and or of to in on for with by from at as is are was were be been being this that these those it its which what
 when where who how why not no yes can will would should could may might must do does did has have had into than then there their them
 they we you your our us he she his her i if else so such each any all both either neither over under per via also more most less least
@@ -48,7 +76,8 @@ only just very same other another between within without about above below up do
 ten first second third use used using given find show let following example examples slide slides figure fig chapter module unit
 lecture part section page'''.split())
 ADMIN = re.compile(r'^\s*(thank|questions?\b|q\s*&\s*a|any questions|references?|bibliography|acknowledg)', re.I)
-AGENDA = re.compile(r'^\s*(agenda|outline|contents|table of contents|overview|plan of (the )?(talk|lecture))\b', re.I)
+AGENDA = re.compile(r"^\s*((today'?s|today’s|lecture|session)\s+)?(agenda|outline|contents|table of contents|overview|plan of (the )?(talk|lecture)"
+                    r"|points? to be covered|topics?( to be)? covered|learning (objectives|outcomes))\b", re.I)
 SUMMARY = re.compile(r'^\s*(summary|recap|review|conclusions?|key takeaways)\b', re.I)
 KINDS = ('content', 'divider', 'agenda', 'summary', 'admin')
 ROLES = ('title', 'heading', 'body', 'bullet', 'caption', 'label', 'header', 'footer')
@@ -91,6 +120,8 @@ def _bullet(line):
         return None, None
     first = chars[0]
     symbol_font = any(k in first['fontname'].lower() for k in ('wingding', 'symbol', 'webding', 'dingbat')) or re.fullmatch(UNREADABLE, first['text'])
+    if 'symbol' in first['fontname'].lower() and not re.fullmatch(UNREADABLE, first['text']):
+        symbol_font = False                              # a decoded Symbol character (∈, Σ) is text; its bullet decodes to •
     if first['text'] in BULLETS or symbol_font:
         return ('•' if symbol_font else first['text']), _hex(first.get('non_stroking_color'))
     return None, None
@@ -226,11 +257,26 @@ def ink_share(mask):
 
 # ---------------------------------------------------------------------------------------------------- 3. SlideMap
 
+def has_figure(page, tables=()):
+    """True if a page holds a figure between its edges: pictures covering FIGURE_SHARE of it (a background picture does not count),
+    or FIGURE_SHAPES drawn shapes outside the boxes `tables` (whose ruling is a table, read as text)."""
+    pw, ph = float(page.width), float(page.height)
+    area = lambda o: (o['x1'] - o['x0']) * (o['bottom'] - o['top'])
+    inside = lambda o: (ph * EDGE_ZONE < o['top'] and o['bottom'] < ph * (1 - EDGE_ZONE) and area(o) < 0.6 * pw * ph
+                        and not any(t[0] - 2 <= o['x0'] and o['x1'] <= t[2] + 2 and t[1] - 2 <= o['top'] and o['bottom'] <= t[3] + 2 for t in tables))
+    pictured = sum(area(i) for i in page.images if inside(i)) / (pw * ph)
+    drawn = sum(1 for o in list(page.rects) + list(page.lines) + list(page.curves) if inside(o))
+    return pictured >= FIGURE_SHARE or drawn >= FIGURE_SHAPES
+
+
 def read_slide(page, page_no):
     """Everything the map records about one slide that has a text layer."""
     pw, ph = float(page.width), float(page.height)
     lines = []
     for ln in page.extract_text_lines(return_chars=True):
+        ln['text'] = _symbol_decoded(ln['text'], ln['chars'])
+        for ch in ln['chars']:
+            ch['text'] = _symbol_decoded(ch['text'], [ch])
         if ln['text'].strip():
             bullet, bcolor = _bullet(ln)
             text = LEAD_UNREADABLE.sub('• ' if bullet else '', ln['text'].strip(), count=1)
@@ -271,6 +317,7 @@ def read_slide(page, page_no):
     images = [box(i) for i in page.images]
     rects = [dict(box(r), fill=_hex(r.get('non_stroking_color')) if r.get('fill') else None, stroke=_hex(r.get('stroking_color')) if r.get('stroke') else None)
              for r in page.rects if r.get('fill') or r.get('stroke')]
+    figure = has_figure(page)
     tables = []
     if len(page.rects) + len(page.lines) >= 6:
         for t in page.find_tables():
@@ -279,7 +326,7 @@ def read_slide(page, page_no):
                 tables.append(dict(x0=round(x0, 1), top=round(top, 1), x1=round(x1, 1), bottom=round(bottom, 1), rows=len(t.rows)))
     return dict(page=page_no, w=round(pw, 1), h=round(ph, 1), title=title, lines=lines, header=' | '.join(l['text'] for l in header),
                 footer=' | '.join(l['text'] for l in footer if not re.fullmatch(r'\d{1,4}', l['text'])), slide_no=slide_no, body=body_style,
-                bullets=bullets, n_body=len(body), images=images, rects=rects, tables=tables, kind=_kind(title['text'] if title else ''),
+                bullets=bullets, n_body=len(body), images=images, rects=rects, tables=tables, figure=figure, kind=_kind(title['text'] if title else ''),
                 terms=dict(_terms(' '.join(l['text'] for l in lines)).most_common(40)), source='text', read=None)
 
 
@@ -289,7 +336,7 @@ class SlideMap:
     pages[i] is the record of slide i+1: text lines (position, font, size, colour), title, running header and footer, slide number,
     key terms, kind (content, divider, agenda, summary, admin), body style, bullets, images, filled shapes, tables, and
     source = 'text' (read from the PDF) or 'model' (from slide_reads.json). outline = the top-level bookmarks [(title, page)]."""
-    VERSION = 6
+    VERSION = 8
 
     def __init__(self, pdf, digest, outline, pages, median_title_size):
         self.pdf, self.digest, self.outline, self.pages, self.median_title_size = pdf, digest, outline, pages, median_title_size
@@ -314,11 +361,37 @@ class SlideMap:
             raise UserError(f'slides {pdf_path}: the PDF cannot be read page by page ({type(e).__name__}: {e}): ask for a fresh export') from None
         sizes = sorted(p['title']['size'] for p in pages if p['title'] and p['title']['size'])
         median = sizes[len(sizes) // 2] if sizes else 0
-        for p in pages:                                  # a divider: a title and almost nothing else
-            big = p['title'] and p['title']['size'] >= median * 1.1
-            if p['kind'] == 'content' and p['title'] and p['n_body'] <= 2 and (big or p['n_body'] == 0):
-                p['kind'] = 'divider'
+        cls._dividers(pages, median)
         return cls(os.path.abspath(pdf_path), file_hash(pdf_path), outline, pages, median)
+
+    @staticmethod
+    def _dividers(pages, median):
+        """Mark divider slides: nothing to learn, only a title. A content slide with a figure (a picture or a drawing between the
+        edges) is never one. A divider is either
+          - a title and at most two lines (a large title, or no other text), or
+          - a cover: no title, or a title printed on many slides (the course name), and a block of at least REPEATED_LINES lines
+            that also stands together on REPEATED - 1 other slides at least SPREAD slides away (course name, instructor, contact:
+            the deck's other covers), with no more lines of its own than that (at most 3).
+        Lines without a word of three letters (a symbol, an index, a date) count for neither."""
+        norm = lambda t: re.sub(r'\s+', ' ', t).strip().casefold()
+        wordy = lambda t: re.search(r'[^\W\d_]{3}', t)
+        text = {p['page']: {norm(l['text']) for l in p['lines'] if wordy(l['text'])} for p in pages}
+        count = Counter(t for lines in text.values() for t in lines)
+        for p in pages:
+            if p['kind'] != 'content' or p.get('figure'):
+                continue
+            big = p['title'] and p['title']['size'] >= median * 1.1
+            plain = not p['title'] or count[norm(p['title']['text'])] >= REPEATED         # no title, or the course name as one
+            if p['title'] and not plain and p['n_body'] <= 2 and (big or p['n_body'] == 0):
+                p['kind'] = 'divider'
+                continue
+            mine = text[p['page']]
+            if not plain or len(mine) < REPEATED_LINES:
+                continue
+            twins = [q for q, lines in text.items() if abs(q - p['page']) >= SPREAD and len(mine & lines) >= REPEATED_LINES]
+            shared = set().union(*(mine & text[q] for q in twins)) if len(twins) >= REPEATED - 1 else set()
+            if len(shared) >= REPEATED_LINES and len(mine - shared) <= min(3, len(shared)):
+                p['kind'] = 'divider'
 
     @classmethod
     def open(cls, pdf_path, work_dir):
@@ -488,6 +561,7 @@ class SlideVerifier:
     """Checks that every slide was read properly. run() -> Report; review_tiles() -> the slides the model should look at."""
     GARBLED = 0.03        # share of unreadable characters that marks a broken text layer
     PICTURE = 0.5         # share of the slide covered by images that marks a mostly-picture slide
+    BACKGROUND = 0.85     # a picture covering more of the slide is its background (a template's watermark), not content
     OUTSIDE = 0.15        # share of a read slide's ink outside every line box that suggests missing text or figures
     OUTSIDE_DRAWN = 0.5   # the same when the reading describes a diagram
 
@@ -519,7 +593,8 @@ class SlideVerifier:
         broken = _garbled(text)
         if text and (broken >= 3 or broken / len(text) > self.GARBLED):
             self.report.add('warn', n, 'garbled', 'the text layer has unreadable characters: read the slide from its picture and use "force": true')
-        pictured = sum((i['x1'] - i['x0']) * (i['bottom'] - i['top']) for i in p['images']) / (p['w'] * p['h'])
+        area = p['w'] * p['h']
+        pictured = sum(a for a in ((i['x1'] - i['x0']) * (i['bottom'] - i['top']) for i in p['images']) if a < self.BACKGROUND * area) / area
         if pictured >= self.PICTURE and len(p['lines']) <= 3 and not (p['read'] and p['read']['diagram']):
             self.report.add('warn', n, 'mostly-picture', 'mostly a picture with little text: if it shows a diagram, table or formula, describe it in "diagram" or "note"')
 
@@ -720,7 +795,9 @@ class TypedDoc:
                 for i, page in enumerate(pdf.pages, 1):
                     text = cls._layer_text(page)
                     usable = len(text.strip()) >= cls.MIN_CHARS or cls._short_but_whole(page, text)
-                    doc.pages.append(dict(page=i, source='text' if usable else 'none', text=text if usable else '', layer=text, checked=False))
+                    figure = usable and has_figure(page, [t.bbox for t in page.find_tables()])
+                    doc.pages.append(dict(page=i, source='text' if usable else 'none', text=text if usable else '', layer=text, checked=False,
+                                          figure=figure, figures=[]))
         except Exception as e:
             raise UserError(f'document {pdf_path}: the PDF cannot be read page by page ({type(e).__name__}: {e}): ask for a fresh export') from None
         if os.path.exists(doc.reads_path):
@@ -747,6 +824,7 @@ class TypedDoc:
             text = page.extract_text(layout=True) or ''
         except Exception:                                # layout mode fails on some pages: plain text instead
             text = page.extract_text() or ''
+        text = _symbol_decoded(text, page.chars)
         text = textwrap.dedent('\n'.join(l.rstrip() for l in text.splitlines()))
         return re.sub(r'\n{3,}', '\n\n', text).strip('\n')
 
@@ -767,10 +845,14 @@ class TypedDoc:
             for f in ('force', 'checked'):
                 if f in r and not isinstance(r[f], bool):
                     raise UserError(f'{where}, page {key}: "{f}" must be true or false, got {r[f]!r}')
-            if set(r) - {'text', 'force', 'checked'}:
-                raise UserError(f'{where}, page {key}: unknown fields {sorted(set(r) - {"text", "force", "checked"})}; allowed: text, force, checked')
+            if set(r) - {'text', 'figures', 'force', 'checked'}:
+                raise UserError(f'{where}, page {key}: unknown fields {sorted(set(r) - {"text", "figures", "force", "checked"})}; allowed: text, figures, force, checked')
+            figures = r.get('figures', [])
+            if not (isinstance(figures, list) and all(isinstance(f, str) and f.strip() for f in figures)):
+                raise UserError(f'{where}, page {key}: "figures" must be a list of descriptions, one per figure: ["what it shows, with every label"]')
             p = self.pages[int(key) - 1]
             p['checked'] = bool(r.get('checked'))
+            p['figures'] = [f.strip() for f in figures]
             if 'text' not in r:
                 continue
             if not isinstance(r['text'], str) or not r['text'].strip():
@@ -787,8 +869,13 @@ class TypedDoc:
     def pending(self):
         return [p['page'] for p in self.pages if p['source'] == 'none']
 
+    @staticmethod
+    def typed(p):
+        """A page's typed text: its text, then each figure the model described as [FIGURE: ...]."""
+        return '\n'.join([p['text']] + [f'[FIGURE: {f}]' for f in p['figures']]) if p['figures'] else p['text']
+
     def text(self):
-        return '\n'.join(p['text'] for p in self.pages)
+        return '\n'.join(self.typed(p) for p in self.pages)
 
     def profile(self):
         """Hints for identifying the document; the model confirms them by reading it. File names can be meaningless."""
@@ -806,8 +893,8 @@ class TypedDoc:
 
     def write(self):
         save_json(os.path.join(self.folder, f'{self.id}.json'), dict(id=self.id, pdf=self.pdf, hash=file_hash(self.pdf), complete=not self.pending(), profile=self.profile(),
-                                                                       pages=[{k: p[k] for k in ('page', 'source', 'text')} for p in self.pages]))
-        atomic_write(os.path.join(self.folder, f'{self.id}.txt'), ''.join(f"=== page {p['page']} ({p['source']}) ===\n{p['text']}\n\n" for p in self.pages))
+                                                                       pages=[dict(page=p['page'], source=p['source'], text=self.typed(p)) for p in self.pages]))
+        atomic_write(os.path.join(self.folder, f'{self.id}.txt'), ''.join(f"=== page {p['page']} ({p['source']}) ===\n{self.typed(p)}\n\n" for p in self.pages))
 
 
 # ---------------------------------------------------------------------------------------------------- 7. DocVerifier
@@ -838,6 +925,9 @@ class DocVerifier:
                 self.report.add('info', n, 'blank', 'blank page')
             elif p['source'] == 'model':
                 self.report.add('warn', n, 'review', 'typed by the model: view its review sheet (page left, typed text right); if they match, set "checked": true')
+            if p['source'] == 'text' and p['figure'] and not p['figures']:
+                self.report.add('warn', n, 'figure', 'the page has a picture or a drawing that its text layer does not hold (a diagram, a graph, an answer '
+                                'written as an image): describe each in "figures" with every label, or set "checked": true if it is only decoration')
             self._text(p)
         self._density()
         self._questions()

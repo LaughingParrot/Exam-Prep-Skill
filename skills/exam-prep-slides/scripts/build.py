@@ -26,6 +26,8 @@ import shutil
 import tempfile
 import time
 from collections import Counter
+from dataclasses import dataclass
+from typing import Optional
 
 import pdfplumber
 from pypdf import PdfReader, PdfWriter, Transformation
@@ -39,11 +41,12 @@ import typeset as ts
 from base import Report, Staging, UserError, chapter_of, cli, file_hash, load_json, pages_text, range_text, save_json, status
 from notes import draw as draw_note, place as place_note
 from plan import TAGS
-from render import Note, Table, Text, flow
+from render import Columns, Diagram, Note, Table, Text, flow
 from scan import SlideMap, doc_id
 
 TAG_SIZE, TAG_FONT = 46, 7.5         # corner triangle side and label size, points
-MAX_PLACES = 3                       # places listed in a footer; more are counted and left to the index
+MAX_PLACES = 3                       # places listed in a label or footer; more are counted and left to the index
+FOOTER_CHARS = 150                   # a question's footer takes one line up to this length, two lines beyond it
 
 
 @contextlib.contextmanager
@@ -55,24 +58,55 @@ def _declared_at(where):
         raise UserError(f'{where}: {e}') from None
 
 
-# ---------------------------------------------------------------------------------------------------- footers
+# ---------------------------------------------------------------------------------------------------- labels and footers
 
-def place_line(plan, p):
-    """'Q3 [5 m] – Final Exam, May 2025 – final_2025.pdf p.2': label (a bare number gets Q), marks and title/date only as the source states them."""
+def asked(plan, p):
+    """Where a place is, in a few words: 'Tutorial 3, Q2', '24-25 Final, Q7(b)', 'Slide 32'."""
     s = plan.sources[p.source]
-    return ' – '.join(filter(None, [p.shown + (f' [{p.marks:g} m]' if p.marks is not None else ''), s.heading, f'{os.path.basename(s.file)} p.{p.page}']))
+    if s.kind == 'slides':
+        plain = p.label.strip().lower() in (str(p.page), f'slide {p.page}', f'p.{p.page}')
+        return f'Slide {p.page}' + ('' if plain else f', {p.shown}')
+    return f'{s.name}, {p.shown}'
+
+
+def marks_of(p):
+    return f' [{p.marks:g} mark{"" if p.marks == 1 else "s"}]' if p.marks is not None else ''
+
+
+def label(plan, q):
+    """The question's label on its slide: where it was asked (the newest place first), with the marks printed there."""
+    first = asked(plan, q.places[0]) + marks_of(q.places[0])
+    more = [asked(plan, p) for p in q.places[1:]]
+    if len(more) > MAX_PLACES - 1:
+        more = more[:MAX_PLACES - 1] + [f'{len(q.places) - MAX_PLACES} more']
+    return first + (f' (also {"; ".join(more)})' if more else '')
+
+
+def labelled(elements, text):
+    """The question's elements with its label in bold in front: inside the first paragraph when it is plain text, else on a line of its own."""
+    head = elements[0] if elements else None
+    if isinstance(head, Text) and not head.bullet and not head.ai and not head.bold:
+        return [head.prefixed(f'<b>{text}.</b> ')] + list(elements[1:])
+    return [Text(f'<b>{text}</b>', after=6)] + list(elements)
 
 
 def footer(plan, q):
-    """Source lines of a question's slides: every place it was asked (newest source first), then where its answer is."""
-    lines = [place_line(plan, p) for p in q.places]
-    if len(lines) > MAX_PLACES:
-        lines = lines[:MAX_PLACES - 1] + [f'… and {len(lines) - MAX_PLACES + 1} more places: see the question index']
-    lines = [('Asked in: ' if len(q.places) > 1 else 'Question: ') + lines[0]] + ['                ' + l for l in lines[1:]]
+    """The source line(s) of a question's slides: every place it was asked (newest source first) with its file and page, then where
+    its answer is. One line when both parts are short."""
+    def where(p):
+        s = plan.sources[p.source]
+        file = '' if s.name == s.stem or s.kind == 'slides' else f' – {os.path.basename(s.file)}'
+        return f'{asked(plan, p)}{(f" [{p.marks:g} m]" if p.marks is not None else "")}{file} p.{p.page}' if s.kind != 'slides' else asked(plan, p)
+    places = [where(p) for p in q.places]
+    if len(places) > MAX_PLACES:
+        places = places[:MAX_PLACES - 1] + [f'{len(places) - MAX_PLACES + 1} more in the question index']
+    question = ('Asked in: ' if len(q.places) > 1 else 'Question: ') + ' · '.join(places)
     if q.by == 'ai':
-        return lines + ['Answer: solved by AI*']
-    s = plan.sources[q.answer.source]
-    return lines + [f'Answer: {os.path.basename(s.answers)} {pages_text(q.answer.pages)}' + (' + AI-completed steps*' if q.by == 'key+ai' else '')]
+        answer = 'Answer: solved by AI*'
+    else:
+        s = plan.sources[q.answer.source]
+        answer = f'Answer: {os.path.splitext(os.path.basename(s.answers))[0]} {pages_text(q.answer.pages)}' + (' + AI-completed steps*' if q.by == 'key+ai' else '')
+    return [f'{question}   |   {answer}'] if len(question) + len(answer) <= FOOTER_CHARS else [question, answer]
 
 
 def footnote(q):
@@ -81,6 +115,18 @@ def footnote(q):
 
 
 # ---------------------------------------------------------------------------------------------------- 2. DRAW
+
+@dataclass
+class Insert:
+    """A run of inserted pages after one slide: pages start .. start+count-1 of the solve canvas, their corner tag, the bookmark that
+    opens them (None: none of their own), the chapter it sits under, and the topic whose solve set they hold."""
+    start: int
+    count: int
+    tag: str
+    bookmark: Optional[str]
+    chapter: Optional[str]
+    topic: Optional[str] = None
+
 
 class Drawing:
     """Every inserted page and overlay, drawn into the run's private temporary folder."""
@@ -101,7 +147,7 @@ class Drawing:
     def legend(self, c):
         """The legend follows slide 1, but slide 1 is usually a cover (white title on a band, content far down): it takes the look of
         the first slide a solve set follows, a regular content slide."""
-        anchors = [t.anchor for k, t in self.plan.topics.items() if self.plan.questions_of(k)]
+        anchors = [t.anchor for k, t in self.plan.topics.items() if self.plan.solve_set(k)]
         s = render.Slide(c, self.template(min(anchors, default=1)), 'How to use this copy', ['Inserted page – the original slides are unchanged; corner tags were added on top.'])
         s.frame()
         y, x = s.y - 6, s.x0 + 20
@@ -110,41 +156,88 @@ class Drawing:
             used = Text(f'<b>{tag}</b> – {meaning}', size=14).draw(s, x + 56, y - 8, s.x1 - x - 56)
             y -= max(44, used + 14)                  # a meaning that wraps (a narrow page) pushes the next row down
         w = s.x1 - x
-        text = ('Inserted slides copy the look of the slides around them. Each question is written once and followed by its solution; the small footer '
-                'lists every place it was asked (newest source first) and where its answer is. Answers marked * were completed or solved by AI.')
+        text = ('Inserted slides copy the look of the slides around them. Each question is written once, starts with where it was asked, '
+                'and is followed by its solution; the small footer gives the files and pages of the question and of its answer. '
+                'Answers marked * were completed or solved by AI.')
+        if any(self.plan.on_slide(q) is not None for q in self.plan.questions):
+            text += ' A slide that sets an exercise is followed by its solution.'
         if self.plan.notes:
             text += ' Orange ▸ notes with an arrow explain a step a slide leaves out; an IDEA slide follows when a longer explanation is needed.'
         Text(text, size=14).draw(s, x, y - 4, w)
         c.showPage()
 
+    def _summary(self, tq):
+        """The head of a solve set: in how many exam papers (and other sources) the topic was asked, the marks the sources state
+        and their share, and the latest source; then one row per place, a question's places grouped."""
+        plan = self.plan
+        places = [p for q in tq for p in q.places]
+        used = sorted({p.source for p in places}, key=lambda s: plan.sources[s].rank)
+        exams = [s for s in plan.sources.values() if s.kind == 'exam']
+        parts = []
+        if exams:
+            asked_in = [s for s in used if plan.sources[s].kind == 'exam']
+            parts.append(f'Asked in <b>{len(asked_in)}/{len(exams)}</b> exam papers' if asked_in else 'Not asked in the exam papers')
+            others = len(used) - len(asked_in)
+            if others:
+                parts.append(f'<b>{others}</b> other source' + ('s' if others > 1 else ''))
+        else:
+            parts.append(f'Asked in <b>{len(used)}/{len(plan.sources)}</b> sources')
+        stated = sum(p.marks for p in places if p.marks is not None)
+        all_stated = sum(p.marks for q in plan.questions for p in q.places if p.marks is not None)
+        if stated:
+            parts.append(f'<b>{stated:g}</b> mark{"" if stated == 1 else "s"} ({100 * stated / all_stated:.1f}% of all stated marks)')
+        parts.append(f'latest: <b>{plan.sources[used[0]].name}</b>')
+        rows, spans = [['Asked in', 'Times', 'Marks', 'Answer']], {}
+        for q in tq:
+            first = len(rows)
+            for i, p in enumerate(q.places):
+                rows.append([asked(plan, p), len(q.places) if i == 0 else '', f'{p.marks:g}' if p.marks is not None else '–',
+                             {'key': 'Key', 'key+ai': 'Key + AI*', 'ai': 'AI*'}[q.by] if i == 0 else ''])
+            if len(q.places) > 1:
+                spans.update({(first, 1): (len(q.places), 1), (first, 3): (len(q.places), 1)})
+        return [Text(' · '.join(parts), size=18), Table(rows, size=13, spans=spans)]
+
+    def _question(self, c, tpl, q, title, solution_title):
+        """A question's slides and its solution's slides. Returns the page count."""
+        plan, lines, n = self.plan, footer(self.plan, q), 0
+        with _declared_at(q.where):
+            if q.q:
+                n += flow(c, tpl, title, labelled(q.q, label(plan, q)) + ([Note('Hint: ' + q.hint)] if q.hint else []), lines)
+            n += flow(c, tpl, solution_title + ('*' if q.by == 'ai' else ''), q.a, lines, footnote(q))
+        return n
+
     def solve_sets(self, c):
-        """Returns {anchor: [(topic, first page, count)]} and {question id: (first page, last page)}, pages counted in this canvas
-        (page 0 is the legend)."""
+        """Draws, after the legend (page 0 of this canvas): each topic's method slide and solve set, and the solution of every question
+        asked on a slide. Returns {slide: [Insert]} in the order they follow the slide, and {question id: (first page, last page)}."""
         plan, idx, groups, spans = self.plan, 1, {}, {}
-        all_marks = sum(p.used for q in plan.questions for p in q.places) or 1
+        for q in plan.questions:                          # solutions of the exercises the slides set, right after their slide
+            page = plan.on_slide(q)
+            if page is None:
+                continue
+            start = idx
+            idx += self._question(c, self.template(page), q, f'Exercise on slide {page}', f'Solution to the exercise on slide {page}')
+            spans[q.id] = (start, idx - 1)
+            groups.setdefault(page, []).append(Insert(start, idx - start, 'SOLVE', f'Solution: slide {page}', plan.topics[q.topic].chapter))
         for key, t in plan.topics.items():
-            tq = plan.questions_of(key)
+            tq = plan.solve_set(key)
             if not tq:
                 continue
-            tpl, start = self.template(t.anchor), idx
-            places = [p for q in tq for p in q.places]
-            marks, est = sum(p.used for p in places), any(p.estimate is not None for p in places)
-            used = sorted({p.source for p in places}, key=lambda s: plan.sources[s].rank)
-            rows = [['Asked in', 'Times', 'Marks', 'Answer']] + [
-                [f'{plan.sources[q.places[0].source].name} {q.places[0].shown}', len(q.places),
-                 ('≈' if any(p.estimate is not None for p in q.places) else '') + f'{q.total:g}', {'key': 'Key', 'key+ai': 'Key + AI*', 'ai': 'AI*'}[q.by]] for q in tq]
-            summary = [Text(f'Asked at <b>{len(places)}</b> place(s) in <b>{len(used)}/{len(plan.sources)}</b> sources · <b>{"≈" if est else ""}{marks:g}</b> marks '
-                            f'({100 * marks / all_marks:.1f}% of all marks)' + (' · ≈ = estimated from question size' if est else '') + f' · newest: <b>{plan.sources[used[0]].name}</b>', size=18),
-                       Table(rows, size=13)]
-            idx += flow(c, tpl, f'Solve Set: {t.name}', summary, [f'Inserted solve set – newest source first. Topic slides: {range_text(t.range) or t.anchor}.'],
+            tpl = self.template(t.anchor)
+            if t.method:
+                start = idx
+                with _declared_at(t.where):
+                    idx += flow(c, tpl, f'Method: {t.name}', t.method, [f"Inserted idea slide – the method this topic's questions share. Topic slides: {range_text(t.range) or t.anchor}."])
+                groups.setdefault(t.anchor, []).append(Insert(start, idx - start, 'IDEA', f'Solve: {t.name}', t.chapter))
+            start = idx
+            idx += flow(c, tpl, f'Solve Set: {t.name}', self._summary(tq),
+                        [f'Inserted solve set – exam papers first, newest first. Topic slides: {range_text(t.range) or t.anchor}.'],
                         '* AI = completed or solved by AI (not in any official answer).' if any(q.by != 'key' for q in tq) else None)
+            groups.setdefault(t.anchor, []).append(Insert(start, 0, 'SOLVE', None if t.method else f'Solve: {t.name}', t.chapter, key))
             for q in tq:
-                first, lines = idx, footer(plan, q)
-                with _declared_at(q.where):
-                    idx += flow(c, tpl, f'Solve: {t.name}', q.q + ([Note('Hint: ' + q.hint)] if q.hint else []), lines)
-                    idx += flow(c, tpl, f"Solution: {t.name}{'*' if q.by == 'ai' else ''}", q.a, lines, footnote(q))
+                first = idx
+                idx += self._question(c, tpl, q, f'Solve: {t.name}', f'Solution: {t.name}')
                 spans[q.id] = (first, idx - 1)
-            groups.setdefault(t.anchor, []).append((key, start, idx - start))
+            groups[t.anchor][-1].count = idx - start
         return groups, spans
 
     def annotations(self, ov_path, idea_path):
@@ -247,9 +340,9 @@ def merge(plan, d, solve_path, overlay, ov_path, idea, idea_path, tags_at, tags_
             first, count = idea[i]
             for k in range(first, first + count):
                 add(idea_pages[k], 'I', i, 'IDEA')
-        for _, start, count in groups.get(i, []):
-            for k in range(start, start + count):
-                solve_at[k] = add(solve.pages[k], 'S', i, 'SOLVE')
+        for g in groups.get(i, []):
+            for k in range(g.start, g.start + g.count):
+                solve_at[k] = add(solve.pages[k], 'S', i, g.tag)
     names = _labels(w, kinds)
     _bookmarks(plan, d.src, w, out_page, groups, solve_at)
     w.page_mode = '/UseOutlines'
@@ -306,10 +399,10 @@ def _bookmarks(plan, src, w, out_page, groups, solve_at):
         if (title, p) not in chapters and p in out_page:
             w.add_outline_item(title=title, page_number=out_page[p], parent=parent(p))
     w.add_outline_item(title='How to use this copy (legend)', page_number=out_page[1] + 1, parent=parent(1), color=(0.1, 0.4, 0.1))
-    for anchor, sets in sorted(groups.items()):
-        for key, start, _ in sets:
-            t = plan.topics[key]
-            w.add_outline_item(title=f'Solve: {t.name}', page_number=solve_at[start], parent=top.get(t.chapter) or parent(anchor), color=(0.7, 0, 0))
+    for slide, inserts in sorted(groups.items()):
+        for g in inserts:
+            if g.bookmark:
+                w.add_outline_item(title=g.bookmark, page_number=solve_at[g.start], parent=top.get(g.chapter) or parent(slide), color=(0.7, 0, 0))
 
 
 # ---------------------------------------------------------------------------------------------------- 4. VERIFY
@@ -346,6 +439,8 @@ def verify(plan, smap, src, out_path, out_page, expected, log):
     if smap.unread():
         rep.add('warn', None, 'unread-slides', f'{len(smap.unread())} slides have no text and no reading (first: {smap.unread()[:8]}): run scan.py slides until CLEAN')
     for s in plan.sources.values():
+        if s.kind == 'slides':                            # the deck is read through the slide map, not typed
+            continue
         for f in filter(None, {s.file, s.key}):
             typed = os.path.join(plan.work, 'typed', doc_id(f) + '.json')
             if not os.path.exists(typed):
@@ -356,9 +451,42 @@ def verify(plan, smap, src, out_path, out_page, expected, log):
                 rep.add('warn', None, 'typed-stale', f'{f} changed after it was typed: run scan.py docs again')
             elif not d.get('complete'):
                 rep.add('warn', None, 'typed-incomplete', f'{f} has pages that are not typed yet: finish scan.py docs')
+    for msg in undrawn_figures(plan):
+        rep.add('warn', None, 'figure', msg)
     for level, page, code, msg in log:
         rep.add(level, page, code, msg)
     return rep
+
+
+def _draws(elements):
+    """True if the elements redraw a figure: a Diagram or a Table (inside Columns too)."""
+    return any(isinstance(e, (Diagram, Table)) or (isinstance(e, Columns) and _draws(e.left + e.right)) for e in elements)
+
+
+def undrawn_figures(plan):
+    """Pages of a source or answer file whose typed version holds a [FIGURE: ...] while no question asked or answered on that page
+    redraws anything: a figure the questions need was probably left out (R6)."""
+    typed, out = {}, []
+
+    def text(f, page):
+        if f not in typed:
+            path = os.path.join(plan.work, 'typed', doc_id(f) + '.json')
+            typed[f] = {p['page']: p.get('text') or '' for p in load_json(path, 'typed version')['pages']} if os.path.exists(path) else {}
+        return typed[f].get(page, '')
+
+    pages = {}                       # (file, page) -> [questions asked or answered there]; a key often repeats the question's figure
+    for q in plan.questions:
+        for p in q.places:
+            pages.setdefault((plan.sources[p.source].file, p.page), []).append(q)
+        if q.answer:
+            for k in q.answer.pages:
+                pages.setdefault((plan.sources[q.answer.source].answers, k), []).append(q)
+    for (f, page), uses in sorted(pages.items()):
+        if '[FIGURE' in text(f, page).upper() and not any(_draws(q.q + q.a) for q in uses):
+            ids = ', '.join(sorted({q.id for q in uses}))
+            out.append(f'{os.path.basename(f)} p.{page} has a figure ([FIGURE: ...] in its typed version), but none of its questions ({ids}) '
+                       'redraws one: draw it with Diagram or Table in the question or answer it belongs to (R6)')
+    return out
 
 
 # ---------------------------------------------------------------------------------------------------- 5. PUBLISH and the command
@@ -415,14 +543,16 @@ def build(plan, smap, out_dir):
         w, out_page, solve_at, names = merge(plan, d, paths['solve'], overlay, paths['notes'], idea, paths['ideas'], tags_at, paths['tags'], groups)
         with open(paths['out'], 'wb') as fh:
             w.write(fh)
-        n_solve, n_idea = len(PdfReader(paths['solve']).pages) - 1, sum(n for _, n in idea.values())
-        rep = verify(plan, smap, src, paths['out'], out_page, smap.n + 1 + n_solve + n_idea, d.log)
+        n_drawn, n_idea = len(PdfReader(paths['solve']).pages) - 1, sum(n for _, n in idea.values())
+        rep = verify(plan, smap, src, paths['out'], out_page, smap.n + 1 + n_drawn + n_idea, d.log)
+        n_method = sum(g.count for inserts in groups.values() for g in inserts if g.tag == 'IDEA')
+        n_solve, n_idea = n_drawn - n_method, n_idea + n_method
         rep.show()
         if rep.of('error'):
             raise UserError('the study copy failed verification (errors above); nothing was published and OUT_DIR is unchanged')
         layout = dict(question={qid: dict(first=solve_at[f] + 1, last=solve_at[l] + 1, label_first=names[solve_at[f]], label_last=names[solve_at[l]]) for qid, (f, l) in spans.items()},
                       chapter_page={t: out_page[p] + 1 for t, p in plan.chapters},
-                      solve_set={key: dict(label=names[solve_at[start]], page=solve_at[start] + 1) for sets in groups.values() for key, start, _ in sets})
+                      solve_set={g.topic: dict(label=names[solve_at[g.start]], page=solve_at[g.start] + 1) for inserts in groups.values() for g in inserts if g.topic})
         counts = dict(slides=smap.n, solve_pages=n_solve, idea_slides=n_idea, total_pages=len(w.pages), notes_placed=sum(1 for e in d.log if e[2] == 'note'),
                       **{t: list(plan.tags.values()).count(t) for t in planning.SLIDE_TAGS})
         with Staging(out_dir, manifest='build.json') as st:
@@ -451,6 +581,7 @@ def main():
         rehearse(plan, smap)
         print(plan.summary())
         todo = [f'{len(smap.unread())} slides are not read yet: run scan.py slides until CLEAN'] if smap.unread() else []
+        todo += undrawn_figures(plan)
         status(todo, 'config.py is valid and fits the slides')
         return
     build(plan, smap, a.out)

@@ -29,10 +29,11 @@ File names don't matter. A file called `scan_0042.pdf` is identified from what i
 ### 1. A study copy of the slides (PDF)
 - **Your original slides, unchanged.** Each gets a corner tag and nothing else, except a short note on the rare slide that skips a step.
 - **Solve sets.** After the slides that teach a topic come:
-  - a summary: how often the topic was asked, its marks, and in which sources;
-  - every question on that topic, typed out;
-  - each question's solution.
-- **IDEA slides.** One follows a slide whose missing step is too long for a note.
+  - a head: in how many exam papers and other sources the topic was asked, its marks and their share, the latest source, and a table of its questions (where each was asked, how many times, marks, official or AI answer);
+  - every question on that topic, typed out with its diagrams and tables, labelled as printed ("Tutorial 1, Q1(a–d)");
+  - each question's solution, in the form the official keys use: a state diagram where the key draws one.
+- **Exercise solutions.** A slide that sets an exercise ("Practice problems") is followed by its solution.
+- **IDEA slides.** One follows a slide whose missing step is too long for a note; one may open a solve set with the method its questions share.
 - **A legend** after slide 1 that explains the tags.
 - **Bookmarks:**
   - chapters at the top level;
@@ -48,19 +49,17 @@ File names don't matter. A file called `scan_0042.pdf` is identified from what i
 |---|---|---|
 | 🟩 **KEY** | original slides | An exam topic: solved questions follow this group of slides. |
 | 🟨 **SKIM** | original slides | Little use: background, or needed only by small (1–2 mark) questions. |
-| ⬜ **SKIP** | original slides | No use for the exam: never asked, admin, or a repeat of an earlier section. |
+| ⬜ **SKIP** | original slides | No use for the exam: never asked, admin, a title-only slide, or a repeat of an earlier section. |
 | 🟦 **SOLVE** | inserted pages | An inserted question or solution page. |
-| 🟪 **IDEA** | inserted pages | An inserted idea slide that explains a step the slide before it leaves out. |
+| 🟪 **IDEA** | inserted pages | An inserted idea slide: a step the slide before it leaves out, or the method a topic's questions share. |
 
 **Every question carries a footer** with:
-- every place it was asked, newest source first: label, marks, source title and date, file and page;
-- where its official answer is.
+- every place it was asked, newest source first: the source's short name, label, marks, and the file and page when the name is not the file's;
+- where its official answer is, or that AI solved it.
 
 ```
-Asked in: Q2 [6 m] – Comprehensive Exam, December 2023 – endsem23.pdf p.1
-          Q4 [6 m] – Comprehensive Exam, December 2022 – endsem22.pdf p.1
-          Q4.7 – Chapter 4 Exercises – book.pdf p.1
-Answer: book.pdf p.2
+Asked in: endsem23, Q2 [6 m] p.1 · endsem22, Q4 [6 m] p.1 · Chapter 4 Exercises, Q4.7 – book.pdf p.1
+Answer: book p.2
 ```
 
 ### 2. A question index (Excel)

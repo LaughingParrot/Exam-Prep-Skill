@@ -1,5 +1,5 @@
 {
- "built": "2026-12-21 15:25:23",
+ "built": "2026-12-21 20:43:59",
  "inputs": {
   "config": {
    "path": "config.py",
@@ -23,8 +23,8 @@
   }
  },
  "products": {
-  "Photosynthesis study slides.pdf": "fe9dd353d3529834",
-  "Photosynthesis question index.xlsx": "60371ee47bbbf88c"
+  "Photosynthesis study slides.pdf": "b426a184d3f4bce9",
+  "Photosynthesis question index.xlsx": "5150674fc49248f6"
  },
  "counts": {
   "slides": 7,

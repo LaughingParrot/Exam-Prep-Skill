@@ -103,7 +103,7 @@ def write(plan, layout, path):
         n, m, share, recent, used = stats(tq)
         newest = min((srcs[s] for s in used), key=lambda s: s.rank)
         rows.append([t.name, t.chapter, range_text(t.range) or f'p. {t.anchor}', len(tq), n, m, share, recent, len(used), newest.name, _priority(100 * recent, False),
-                     layout['solve_set'][key]['label'], layout['solve_set'][key]['page']])
+                     layout['solve_set'].get(key, {}).get('label', 'after its slides'), layout['solve_set'].get(key, {}).get('page', '')])
     for row in sorted(rows, key=lambda r: -r[7]):
         wt.append(row)
     _percent(wt, 'GH')
@@ -130,13 +130,13 @@ def write(plan, layout, path):
         wp.append([q.id, chapter_of_q(q), plan.topics[q.topic].name, srcs[p.source].name, srcs[p.source].file, p.shown, p.page, p.marks, p.size, p.estimate, p.used,
                    srcs[p.source].weight, f"{at['label_first']} to {at['label_last']}"])
 
-    wsrc = _sheet(wb, 'Sources', ['Id', 'Name', 'File', 'Kind', 'Date', 'Made for this course', 'Weight', 'Why this weight', 'Answer file', 'Places', 'Marks stated',
-                                  'Total the document states', 'Check', 'Doubts'], [16, 28, 26, 10, 12, 12, 8, 40, 26, 8, 12, 14, 24, 40])
+    wsrc = _sheet(wb, 'Sources', ['Id', 'Name', 'Title', 'File', 'Kind', 'Date', 'Made for this course', 'Weight', 'Why this weight', 'Answer file', 'Places', 'Marks stated',
+                                  'Total the document states', 'Check', 'Doubts'], [16, 24, 40, 26, 10, 12, 12, 8, 40, 26, 8, 12, 14, 24, 40])
     for src in sorted(srcs.values(), key=lambda s: s.rank):
         mine = [p for _, p in places if p.source == src.id]
         stated = sum(p.marks for p in mine if p.marks is not None)
         check = '' if src.total is None else ('adds up' if abs(stated - src.total) < 0.01 else f'differs by {stated - src.total:+g}')
-        wsrc.append([src.id, src.name, src.file, src.kind, src.date, 'yes' if src.for_course else 'no', src.weight, src.basis, src.answers if src.key else '(same file)',
+        wsrc.append([src.id, src.name, src.title, src.file, src.kind, src.date, 'yes' if src.for_course else 'no', src.weight, src.basis, src.answers if src.key else '(same file)',
                      len(mine), stated, src.total, check, src.unsure])
 
     ms = _sheet(wb, 'Marks scale', ['Size', 'Marks used', 'Based on'], [10, 12, 60])

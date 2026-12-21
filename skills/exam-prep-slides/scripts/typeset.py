@@ -209,6 +209,8 @@ REWRITES = [    # LaTeX that mathtext lacks -> what it has (in this order)
     (r'\\(?:text|textrm|textit|operatorname|mbox)\{', r'\\mathrm{'), (r'\\[dt]frac\b', r'\\frac'),
     (r'\\(?:implies|Longrightarrow)\b', r'\\Rightarrow'), (r'\\iff\b', r'\\Leftrightarrow'), (r'\\land\b', r'\\wedge'),
     (r'\\lor\b', r'\\vee'), (r'\\le\b', r'\\leq'), (r'\\ge\b', r'\\geq'), (r'\\ne\b', r'\\neq'), (r'\\to\b', r'\\rightarrow'),
+    (r'\\xrightarrow\{((?:[^{}]|\{[^{}]*\})*)\}', r'\\overset{\1}{\\longrightarrow}'),        # labelled arrows (automata, reactions)
+    (r'\\xleftarrow\{((?:[^{}]|\{[^{}]*\})*)\}', r'\\overset{\1}{\\longleftarrow}'),
 ]
 _equations = {}
 _engine = None

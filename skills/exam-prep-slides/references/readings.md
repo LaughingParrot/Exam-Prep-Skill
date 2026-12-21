@@ -41,6 +41,7 @@ To describe the picture on a slide that has text, add `diagram` or `note` to its
   - a figure as `[FIGURE: what it shows]`;
   - a word that cannot be read as `[?]`.
 - A page with a text layer keeps the PDF's text unless `"force": true`. A blank page needs no entry.
+- A page with a text layer that also holds a figure (a picture, or a drawing beyond table rules) gets `"figures": ["what the figure shows", ...]`: each is added to the typed text as a `[FIGURE: …]` line. When the drawing is only decoration or a box around text, set `"checked": true` instead.
 - Review sheets `WORK/sheets/<id>_review_*.png` show each page beside its typed text.
 
 ## Verification codes
@@ -59,5 +60,6 @@ To describe the picture on a slide that has text, add `diagram` or `note` to its
 | `sparse` | warn | Far less typed text than the page's ink suggests. | Type the missing part (a column, table or caption). |
 | `q-start`, `q-gap`, `q-repeat` | warn | Question numbers do not run 1, 2, 3 … | Find the missing page or the double-typed page, or `accept` with a reason (an excerpt, a choice of sections). |
 | `marks-total` | warn | The printed marks do not add up to the stated total. | Find the missed mark, or `accept` with a reason (a choice of questions). |
+| `figure` | warn | A page with a text layer holds a picture or drawing that its typed text does not describe. | Add `"figures": [...]`, or `"checked": true` when it is decoration. |
 
-`build.py` adds its own checks: `page-count`, `label`, `changed`, `bookmark` (errors that stop publishing) and `glyphs`, `shaping`, `marks-total`, `unread-slides`, `not-typed`, `typed-stale`, `typed-incomplete` (warnings). They are listed in `OUT/build.json`.
+`build.py` adds its own checks: `page-count`, `label`, `changed`, `bookmark` (errors that stop publishing) and `glyphs`, `shaping`, `marks-total`, `unread-slides`, `not-typed`, `typed-stale`, `typed-incomplete`, `figure` (warnings). Its `figure` warning names a page whose typed text holds a `[FIGURE: …]` while no question asked or answered on it draws a `Diagram` or `Table`: redraw the figure in the question (R6). They are listed in `OUT/build.json`.
