@@ -32,7 +32,11 @@ class UserError(Exception):
 
 
 def cli(main):
-    """Run a command-line entry point: a UserError prints as one message and exits with status 2."""
+    """Run a command-line entry point: a UserError prints as one message and exits with status 2. Output is UTF-8 whatever the
+    console's own encoding is, so titles in any script can be printed."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(encoding='utf-8', errors='replace')
     try:
         main()
     except UserError as e:
@@ -61,10 +65,13 @@ def atomic_write(path, data):
 
 
 def save_json(path, data, indent=1):
+    """Write data as UTF-8 JSON, atomically (atomic_write). Text in any script stays readable in the file."""
     atomic_write(path, json.dumps(data, ensure_ascii=False, indent=indent))
 
 
 def load_json(path, what):
+    """The content of a JSON file. what = the name of the file's role in the error message. Raises a UserError when it is not valid JSON;
+    a missing file raises FileNotFoundError, so a caller checks for it first."""
     try:
         with open(path, encoding='utf-8') as fh:
             return json.load(fh)
@@ -99,6 +106,7 @@ def pdf_pages(path, what='file'):
 
 
 def save_image(img, path):
+    """Write a Pillow image as a PNG, atomically."""
     buf = io.BytesIO()
     img.save(buf, format='PNG')
     atomic_write(path, buf.getvalue())
@@ -115,18 +123,26 @@ class PageImages:
     """Renders the pages of one PDF (numbered from 1). Use as a context manager."""
 
     def __init__(self, pdf_path):
+        """pdf_path = the PDF to render; it is opened on entering the `with` block."""
         self.pdf_path, self.doc = pdf_path, None
 
     def __enter__(self):
+        """Open the PDF."""
         import pdfplumber
         self.doc = pdfplumber.open(self.pdf_path)
         return self
 
     def __exit__(self, *exc):
+        """Close the PDF."""
         self.doc.close()
 
+    def page(self, n):
+        """Page n as a pdfplumber page."""
+        return self.doc.pages[n - 1]
+
     def render(self, n, dpi=72):
-        return page_image(self.doc.pages[n - 1], dpi)
+        """Page n as an RGB picture."""
+        return page_image(self.page(n), dpi)
 
 
 def render_page(pdf_path, n, dpi=72):
@@ -171,17 +187,21 @@ class Staging:
     out_dir, the manifest last, so a manifest always describes a complete set. On an error the staging folder is deleted."""
 
     def __init__(self, out_dir, manifest=None):
+        """out_dir = the final folder; manifest = the name of the file to move last, or None."""
         self.out, self.manifest, self.dir = os.path.abspath(out_dir), manifest, None
 
     def __enter__(self):
+        """Create out_dir if needed, and the staging folder inside it (the same disk, so that moving a file is one rename)."""
         os.makedirs(self.out, exist_ok=True)
         self.dir = tempfile.mkdtemp(prefix='.staging-', dir=self.out)
         return self
 
     def path(self, name):
+        """Where to write the product called name."""
         return os.path.join(self.dir, name)
 
     def __exit__(self, exc_type, exc, tb):
+        """Without an error: check that every target can be replaced, then move the products into place. Always: delete the staging folder."""
         try:
             if exc_type is None:
                 names = sorted(os.listdir(self.dir), key=lambda n: n == self.manifest)
@@ -207,6 +227,11 @@ class Staging:
 
 @dataclass
 class Finding:
+    """One result of a check.
+      level    'error' (must be fixed), 'warn' (look, then fix or accept) or 'info' (nothing to do)
+      page     slide or page number, or None when it is about the whole document
+      code     short name of the check (all are listed in references/readings.md)
+      message  what was found and what to do about it"""
     level: str              # 'error' (must be fixed), 'warn' (look, then fix or accept) or 'info'
     page: Optional[int]
     code: str
@@ -218,9 +243,11 @@ class Report:
     finding about the whole document, when its code was accepted with a reason ("accept": {code: reason})."""
 
     def __init__(self, name, pages=(), codes=None):
+        """name = what was checked; pages = page numbers accepted with "checked": true; codes = {code: reason} accepted for the whole document."""
         self.name, self.pages, self.codes, self.findings = name, set(pages), dict(codes or {}), []
 
     def add(self, level, page, code, message):
+        """Record a finding (see Finding). An accepted warning is recorded as info, with the reason."""
         if level == 'warn' and page is not None and page in self.pages:
             level, message = 'info', message + ' (accepted: checked)'
         elif level == 'warn' and page is None and code in self.codes:
@@ -228,19 +255,24 @@ class Report:
         self.findings.append(Finding(level, page, code, message))
 
     def of(self, level):
+        """The findings of one level: 'error', 'warn' or 'info'."""
         return [f for f in self.findings if f.level == level]
 
     @property
     def clean(self):
+        """True when there is no error and no warning left."""
         return not self.of('error') and not self.of('warn')
 
     def open_pages(self, skip=()):
+        """Sorted page numbers that still have an error or a warning, leaving out the codes in skip."""
         return sorted({f.page for f in self.findings if f.level in ('error', 'warn') and f.page and f.code not in skip})
 
     def as_dict(self):
+        """The report as plain data, for a JSON file."""
         return dict(name=self.name, clean=self.clean, findings=[asdict(f) for f in self.findings])
 
     def show(self, limit=30):
+        """Print the counts and the first `limit` errors and warnings."""
         print(f"VERIFY {self.name}: {len(self.of('error'))} errors, {len(self.of('warn'))} warnings, {len(self.of('info'))} notes")
         shown = [f for f in self.findings if f.level != 'info']
         for f in shown[:limit]:

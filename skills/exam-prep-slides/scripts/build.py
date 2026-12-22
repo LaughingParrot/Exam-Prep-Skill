@@ -35,14 +35,17 @@ from reportlab.lib.colors import HexColor, white
 from reportlab.pdfgen import canvas
 
 import index
+import looks
 import plan as planning
-import render
 import typeset as ts
 from base import Report, Staging, UserError, chapter_of, cli, file_hash, load_json, pages_text, range_text, save_json, status
+from diagram import Diagram
+from elements import Note, Table, Text, walk
 from notes import draw as draw_note, place as place_note, text_size as note_size
 from plan import TAGS, stated
-from render import CORNER_TAG, Diagram, Note, Table, Text, flow, walk
-from scan import SlideMap, doc_id
+from slide import CORNER_TAG, Slide, flow
+from slidemap import SlideMap
+from typeddoc import typed_path
 
 TAG_FONT = 7.5                       # label size of a corner tag, points
 MAX_PLACES = 3                       # places listed in a label or footer; more are counted and left to the index
@@ -70,6 +73,7 @@ def asked(plan, p):
 
 
 def marks_of(p):
+    """' [6 marks]' for a place, or '' when it states none."""
     return f' [{p.marks:g} mark{"" if p.marks == 1 else "s"}]' if p.marks is not None else ''
 
 
@@ -93,10 +97,12 @@ def with_label(elements, text):
 def footer(plan, q):
     """The source line(s) of a question's slides: every place it was asked (newest source first) with its file and page, then where
     its answer is. One line when both parts are short."""
+
     def where(p):
         s = plan.sources[p.source]
         file = '' if s.name == s.stem or s.kind == 'slides' else f' – {os.path.basename(s.file)}'
         return f'{asked(plan, p)}{(f" [{p.marks:g} m]" if p.marks is not None else "")}{file} p.{p.page}' if s.kind != 'slides' else asked(plan, p)
+
     places = [where(p) for p in q.places]
     if len(places) > MAX_PLACES:
         places = places[:MAX_PLACES - 1] + [f'{len(places) - MAX_PLACES + 1} more in the question index']
@@ -110,6 +116,7 @@ def footer(plan, q):
 
 
 def footnote(q):
+    """The footnote that explains the * of an AI answer or an AI-completed one; None for an official answer."""
     return {'ai': '* Solved by AI: no source answers it. The method is the one these slides teach.',
             'key+ai': '* Lines marked * were completed by AI; everything else is the official answer.'}.get(q.by)
 
@@ -143,6 +150,7 @@ class Drawing:
     CANVASES = ('solve', 'notes', 'ideas', 'tags')
 
     def __init__(self, plan, smap, src, tmp):
+        """plan = the resolved plan; smap = its SlideMap; src = a PdfReader of the slides; tmp = the folder for the PDFs drawn here."""
         self.plan, self.smap, self.src, self.tmp = plan, smap, src, tmp
         self.paths = {k: os.path.join(tmp, f'{k}.pdf') for k in self.CANVASES}
         self.log = []                                    # (level, page, code, message) for the verification report
@@ -157,19 +165,20 @@ class Drawing:
         return Drawn(groups, spans, overlay, idea, self.corner_tags())
 
     def size(self, page):
+        """(width, height) of an original slide, in points."""
         box = self.src.pages[page - 1].mediabox
         return float(box.width), float(box.height)
 
     def template(self, page, name=None):
         """The look of slides inserted after `page`: `name`, look(page, ...), or measured from the slide map."""
         name = name or self.plan.looks.get(page, (None,))[0]
-        return render.sized(name, self.size(page)) if name else render.from_map(self.smap, page, self.tmp)
+        return looks.sized(name, self.size(page)) if name else looks.from_map(self.smap, page, self.tmp)
 
     def legend(self, c):
         """The legend follows slide 1, but slide 1 is usually a cover (white title on a band, content far down): it takes the look of
         the first slide a solve set follows, a regular content slide."""
         anchors = [t.anchor for k, t in self.plan.topics.items() if self.plan.solve_set(k)]
-        s = render.Slide(c, self.template(min(anchors, default=1)), 'How to use this copy', ['Inserted page – the original slides are unchanged; corner tags were added on top.'])
+        s = Slide(c, self.template(min(anchors, default=1)), 'How to use this copy', ['Inserted page – the original slides are unchanged; corner tags were added on top.'])
         s.frame()
         y, x = s.y - 6, s.x0 + 20
         for tag, (colour, meaning) in TAGS.items():
@@ -270,7 +279,7 @@ class Drawing:
             for page in sorted(by_page):
                 ov.setPageSize(self.size(page))
                 taken, drew, start = [], False, n_idea
-                size = note_size(render.TEMPLATES[render.from_map(self.smap, page, self.tmp)]['size'])     # follows the slide's own body text
+                size = note_size(looks.TEMPLATES[looks.from_map(self.smap, page, self.tmp)]['size'])     # follows the slide's own body text
                 for a in by_page[page]:
                     pl, why = (None, 'an idea slide was asked for') if a.idea_only else place_note(doc, page, a.box, a.text, taken, size)
                     if pl:
@@ -411,13 +420,18 @@ def all_bookmarks(reader):
                     out.append((b.title, reader.get_destination_page_number(b) + 1))
                 except Exception:
                     pass
+
     walk(reader.outline)
     return out
 
 
 def _bookmarks(plan, src, w, out_page, groups, solve_at):
+    """Write the bookmarks: chapters, every original bookmark under its chapter, the legend, and one red entry per solve set."""
     top = {title: w.add_outline_item(title=title, page_number=out_page[p]) for title, p in plan.chapters}
-    parent = lambda p: top.get(chapter_of(p, plan.chapters))
+
+    def parent(p):
+        return top.get(chapter_of(p, plan.chapters))
+
     chapters = set(plan.chapters)
     for title, p in all_bookmarks(src):
         if (title, p) not in chapters and p in out_page:
@@ -432,12 +446,31 @@ def _bookmarks(plan, src, w, out_page, groups, solve_at):
 # ---------------------------------------------------------------------------------------------------- 4. VERIFY
 
 def _word_counts(text):
+    """How often each word occurs in a text."""
     return Counter(re.findall(r'\w+', text or ''))
 
 
 def verify(plan, smap, src, out_path, out_page, expected, log):
+    """Check the merged study copy before it is published. Returns a base.Report: an error stops the build, a warning is for the
+    person to fix or be told about.
+      src       the original slides (PdfReader)         out_path  the merged PDF
+      out_page  {slide: index of its page in the copy}  expected  how many pages the copy must have
+      log       (level, page, code, message) findings collected while drawing"""
     rep = Report('build')
-    out = PdfReader(out_path)
+    _verify_copy(rep, src, PdfReader(out_path), out_page, expected)
+    _verify_text(rep)
+    _verify_sources(rep, plan)
+    if smap.unread():
+        rep.add('warn', None, 'unread-slides', f'{len(smap.unread())} slides have no text and no reading (first: {smap.unread()[:8]}): run scan.py slides until CLEAN')
+    for msg in undrawn_figures(plan):
+        rep.add('warn', None, 'figure', msg)
+    for finding in log:
+        rep.add(*finding)
+    return rep
+
+
+def _verify_copy(rep, src, out, out_page, expected):
+    """R1: every original slide is in the copy with its number as label and all its text, and every bookmark opens its slide."""
     if len(out.pages) != expected:
         rep.add('error', None, 'page-count', f'the PDF has {len(out.pages)} pages, {expected} were expected')
     labels = out.page_labels
@@ -451,22 +484,27 @@ def verify(plan, smap, src, out_path, out_page, expected, log):
     for title, p in all_bookmarks(src):
         if p in out_page and (title, out_page[p] + 1) not in landed:
             rep.add('error', p, 'bookmark', f'bookmark {title!r} does not open slide {p}')
+
+
+def _verify_text(rep):
+    """Characters that typeset could not draw, or could draw only letter by letter."""
     if ts.MISSING:
         rep.add('warn', None, 'glyphs', f"no font on this machine can draw {''.join(sorted(ts.MISSING))!r}: they show as empty boxes; write them in LaTeX ($...$), use other characters, or install a font that has them")
     if ts.UNSHAPED:
         rep.add('warn', None, 'shaping', f"{''.join(sorted(ts.UNSHAPED))!r} belong to a script that needs text shaping (Arabic, Hebrew, Indic, Thai ...): they are drawn as separate letters, left to right; tell the user, or write those words in transliteration")
+
+
+def _verify_sources(rep, plan):
+    """Each source's marks add up to the total it states, and its files have a complete, current typed version (scan.py docs)."""
     for s in plan.sources.values():
-        if s.total is not None:
-            marks = stated(plan.places_of(s.id))
-            if abs(marks - s.total) > 0.01:
-                rep.add('warn', None, 'marks-total', f'{s.id}: the stated marks of its places add up to {marks:g}, the document states {s.total:g}: a question or a mark is missing (or the paper offers a choice)')
-    if smap.unread():
-        rep.add('warn', None, 'unread-slides', f'{len(smap.unread())} slides have no text and no reading (first: {smap.unread()[:8]}): run scan.py slides until CLEAN')
+        marks = stated(plan.places_of(s.id))
+        if s.total is not None and abs(marks - s.total) > 0.01:
+            rep.add('warn', None, 'marks-total', f'{s.id}: the stated marks of its places add up to {marks:g}, the document states {s.total:g}: a question or a mark is missing (or the paper offers a choice)')
     for s in plan.sources.values():
         if s.kind == 'slides':                            # the deck is read through the slide map, not typed
             continue
-        for f in filter(None, {s.file, s.key}):
-            typed = os.path.join(plan.work, 'typed', doc_id(f) + '.json')
+        for f in sorted(filter(None, {s.file, s.key})):
+            typed = typed_path(plan.work, f)
             if not os.path.exists(typed):
                 rep.add('warn', None, 'not-typed', f'{f} has no typed version: run scan.py docs {plan.work} ... with it')
                 continue
@@ -475,11 +513,6 @@ def verify(plan, smap, src, out_path, out_page, expected, log):
                 rep.add('warn', None, 'typed-stale', f'{f} changed after it was typed: run scan.py docs again')
             elif not d.get('complete'):
                 rep.add('warn', None, 'typed-incomplete', f'{f} has pages that are not typed yet: finish scan.py docs')
-    for msg in undrawn_figures(plan):
-        rep.add('warn', None, 'figure', msg)
-    for level, page, code, msg in log:
-        rep.add(level, page, code, msg)
-    return rep
 
 
 def _draws(elements):
@@ -494,7 +527,7 @@ def undrawn_figures(plan):
 
     def text(f, page):
         if f not in typed:
-            path = os.path.join(plan.work, 'typed', doc_id(f) + '.json')
+            path = typed_path(plan.work, f)
             typed[f] = {p['page']: p.get('text') or '' for p in load_json(path, 'typed version')['pages']} if os.path.exists(path) else {}
         return typed[f].get(page, '')
 
@@ -515,8 +548,8 @@ def undrawn_figures(plan):
 
 # ---------------------------------------------------------------------------------------------------- 5. PUBLISH and the command
 
-def _inputs(plan):
-    """Hashes of everything the build read."""
+def _input_files(plan):
+    """{role: path} of every file a build reads; a readings file that does not exist is listed too."""
     files = {'config': plan.path, 'slides': plan.slides}
     for s in plan.sources.values():
         files[f'source {s.id}'] = plan.file(s.file)
@@ -527,8 +560,24 @@ def _inputs(plan):
     if os.path.isdir(typed):
         readings += [os.path.join(typed, f) for f in sorted(os.listdir(typed)) if f.endswith('_reads.json')]
     for path in readings:
-        files[os.path.relpath(path, plan.work)] = path
-    return {k: dict(path=os.path.abspath(v), sha256_16=file_hash(v)) for k, v in files.items() if os.path.exists(v)}
+        files[_shown_path(path, plan.work)] = path
+    return files
+
+
+def _inputs(plan):
+    """{role: dict(path, sha256_16)} of every file the build read: config.py, the slides, sources, answers and readings. Paths are
+    relative to config.py's folder (a file elsewhere by its name only), so build.json says nothing about the computer it was made on."""
+    files = _input_files(plan)
+    return {k: dict(path=_shown_path(v, plan.folder), sha256_16=file_hash(v)) for k, v in files.items() if os.path.exists(v)}
+
+
+def _shown_path(path, folder):
+    """path relative to folder with forward slashes; only the file name when it lies outside folder."""
+    try:
+        rel = os.path.relpath(path, folder)
+    except ValueError:                                   # another drive on Windows
+        return os.path.basename(path)
+    return os.path.basename(path) if rel.startswith('..') else rel.replace(os.sep, '/')
 
 
 def rehearse(plan, smap):
@@ -540,45 +589,57 @@ def rehearse(plan, smap):
 
 def _check_targets(plan, out_dir):
     """The products must not replace an input (OUT_DIR next to the inputs with an input's name)."""
-    inputs = {os.path.normcase(os.path.abspath(v['path'])): k for k, v in _inputs(plan).items()}
+    inputs = {os.path.normcase(os.path.abspath(path)): role for role, path in _input_files(plan).items() if os.path.exists(path)}
     for name in (plan.output_pdf, plan.output_index, 'build.json'):
         target = os.path.normcase(os.path.abspath(os.path.join(out_dir, name)))
         if target in inputs:
             raise UserError(f'{os.path.join(out_dir, name)} is an input ({inputs[target]}): publishing would overwrite it; choose another OUT_DIR or output name')
 
 
+def _layout(plan, drawn, out_page, solve_at, names):
+    """Where everything is in the study copy, for the index workbook (index.IndexWorkbook explains the fields)."""
+    return dict(
+        question={qid: dict(first=solve_at[a] + 1, last=solve_at[b] + 1, label_first=names[solve_at[a]], label_last=names[solve_at[b]]) for qid, (a, b) in drawn.spans.items()},
+        chapter_page={title: out_page[p] + 1 for title, p in plan.chapters},
+        solve_set={g.topic: dict(label=names[solve_at[g.start]], page=solve_at[g.start] + 1) for inserts in drawn.groups.values() for g in inserts if g.topic})
+
+
+def _publish(plan, out_dir, pdf, layout, counts, rep):
+    """Write the products into a staging folder and move them into out_dir together, build.json last. Returns the sheet names."""
+    with Staging(out_dir, manifest='build.json') as st:
+        shutil.copyfile(pdf, st.path(plan.output_pdf))
+        sheets = index.write(plan, layout, st.path(plan.output_index))
+        products = {n: file_hash(st.path(n)) for n in (plan.output_pdf, plan.output_index)}
+        save_json(st.path('build.json'), dict(built=time.strftime('%Y-%m-%d %H:%M:%S'), inputs=_inputs(plan), products=products, counts=counts, report=rep.as_dict()))
+    return sheets
+
+
 def build(plan, smap, out_dir):
+    """Draw, merge, verify and publish the study kit of a resolved plan into out_dir (created if needed), and print the outcome.
+    Raises a UserError, with out_dir unchanged, when a product would replace an input or the study copy fails verification."""
     _check_targets(plan, out_dir)
     with tempfile.TemporaryDirectory(prefix='exam-prep-') as tmp:
         d = Drawing(plan, smap, PdfReader(plan.slides), tmp)
         drawn = d.draw()
         w, out_page, solve_at, names = merge(plan, d, drawn)
-        out = os.path.join(tmp, 'out.pdf')
-        with open(out, 'wb') as fh:
+        pdf = os.path.join(tmp, 'out.pdf')
+        with open(pdf, 'wb') as fh:
             w.write(fh)
         n_solve, n_idea = len(PdfReader(d.paths['solve']).pages) - 1, sum(n for _, n in drawn.idea.values())     # the legend is not a solve page
-        rep = verify(plan, smap, d.src, out, out_page, smap.n + 1 + n_solve + n_idea, d.log)
+        rep = verify(plan, smap, d.src, pdf, out_page, smap.n + 1 + n_solve + n_idea, d.log)
         rep.show()
         if rep.of('error'):
             raise UserError('the study copy failed verification (errors above); nothing was published and OUT_DIR is unchanged')
-        layout = dict(question={qid: dict(first=solve_at[f] + 1, last=solve_at[l] + 1, label_first=names[solve_at[f]], label_last=names[solve_at[l]])
-                                for qid, (f, l) in drawn.spans.items()},
-                      chapter_page={t: out_page[p] + 1 for t, p in plan.chapters},
-                      solve_set={g.topic: dict(label=names[solve_at[g.start]], page=solve_at[g.start] + 1) for inserts in drawn.groups.values() for g in inserts if g.topic})
         counts = dict(slides=smap.n, solve_pages=n_solve, idea_slides=n_idea, total_pages=len(w.pages), notes_placed=sum(1 for e in d.log if e[2] == 'note'),
                       **plan.tag_counts())
-        with Staging(out_dir, manifest='build.json') as st:
-            shutil.copyfile(out, st.path(plan.output_pdf))
-            sheets = index.write(plan, layout, st.path(plan.output_index))
-            products = {n: file_hash(st.path(n)) for n in (plan.output_pdf, plan.output_index)}
-            save_json(st.path('build.json'), dict(built=time.strftime('%Y-%m-%d %H:%M:%S'), inputs=_inputs(plan), products=products, counts=counts, report=rep.as_dict()))
+        sheets = _publish(plan, out_dir, pdf, _layout(plan, drawn, out_page, solve_at, names), counts, rep)
     print(f"tags: {counts['KEY']} KEY, {counts['SKIM']} SKIM, {counts['SKIP']} SKIP | solve pages {n_solve} | idea slides {n_idea} | {counts['total_pages']} pages")
     print(f'published -> {os.path.join(out_dir, plan.output_pdf)}, {os.path.join(out_dir, plan.output_index)} {sheets}, build.json')
-    todo = [f'{f.code}: {f.message}' for f in rep.of('warn')]
-    status(todo, 'the study copy and the index are built and verified')
+    status([f'{f.code}: {f.message}' for f in rep.of('warn')], 'the study copy and the index are built and verified')
 
 
 def main():
+    """Parse the command line; validate and rehearse (--check), or build."""
     ap = argparse.ArgumentParser(description='Build the study kit from config.py (see the top of build.py).')
     ap.add_argument('config')
     ap.add_argument('out', nargs='?', help='output folder')

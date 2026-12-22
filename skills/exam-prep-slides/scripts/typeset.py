@@ -14,6 +14,7 @@ Equations
 
 Public: styled, family_of, style_of, width, draw, markup, literal, rise, depth, MISSING, UNSHAPED.
 """
+import functools
 import hashlib
 import importlib.util
 import os
@@ -41,8 +42,6 @@ REMAPPED = set('•')     # ReportLab writes • as byte 127, which copy, search
 MISSING = set()
 UNSHAPED = set()
 SHAPED_SCRIPTS = re.compile('[\u0590-\u08ff\u0900-\u0dff\u0e00-\u0eff\u0f00-\u0fff\u1000-\u109f\u1780-\u17ff\ufb1d-\ufdff\ufe70-\ufeff]')
-_symbol_cmap = None
-_installed = None       # [[path, code points, registered name or None]] of the machine's fonts, read on first need
 
 
 def _one_style(name):
@@ -69,6 +68,7 @@ def _to_unicode_cmap(fontname, subset):
 
 
 def _register():
+    """Register the PDF standard fonts under the family names Sans, Serif and Mono, once per process."""
     if 'Sans' in pdfmetrics.getRegisteredFontNames():
         return
     from reportlab.pdfbase import ttfonts
@@ -82,18 +82,16 @@ def _register():
     _one_style(DINGBATS)
 
 
+@functools.cache
 def _symbols():
     """Code points of the symbol font (registered on first use)."""
-    global _symbol_cmap
-    if _symbol_cmap is None:
-        spec = importlib.util.find_spec('matplotlib')
-        if not spec or not spec.origin:
-            raise UserError('characters outside the standard PDF fonts (Greek letters, arrows, maths symbols) are drawn with the STIX font that ships with matplotlib: run  pip install matplotlib')
-        font = TTFont(SYMBOL, os.path.join(os.path.dirname(spec.origin), 'mpl-data', 'fonts', 'ttf', 'STIXGeneral.ttf'))
-        pdfmetrics.registerFont(font)
-        _one_style(SYMBOL)
-        _symbol_cmap = font.face.charToGlyph
-    return _symbol_cmap
+    spec = importlib.util.find_spec('matplotlib')
+    if not spec or not spec.origin:
+        raise UserError('characters outside the standard PDF fonts (Greek letters, arrows, maths symbols) are drawn with the STIX font that ships with matplotlib: run  pip install matplotlib')
+    font = TTFont(SYMBOL, os.path.join(os.path.dirname(spec.origin), 'mpl-data', 'fonts', 'ttf', 'STIXGeneral.ttf'))
+    pdfmetrics.registerFont(font)
+    _one_style(SYMBOL)
+    return font.face.charToGlyph
 
 
 def _font_for(ch, font):
@@ -119,31 +117,34 @@ def _font_for(ch, font):
     return SYMBOL
 
 
+@functools.cache
+def _installed_fonts():
+    """[[path, set of code points, registered name or None]] of the TrueType fonts on this machine, in a fixed order (regular faces
+    first, the broadest first, then by file name), so a build draws a character with the same font every time."""
+    from matplotlib import font_manager
+    from matplotlib.ft2font import FT2Font
+    found = []
+    for path in font_manager.findSystemFonts():
+        if not path.lower().endswith(('.ttf', '.ttc')):
+            continue
+        try:
+            face = FT2Font(path)
+        except Exception:                           # unreadable font file
+            continue
+        regular = face.style_name.lower() in ('regular', 'normal', 'book', 'roman')
+        cmap = set(face.get_charmap())
+        found.append((not regular, -len(cmap), os.path.basename(path).lower(), path, cmap))
+    return [[path, cmap, None] for *_, path, cmap in sorted(found)]
+
+
 def _installed_font(ch):
-    """Name of an installed font that has ch, registered on first use; None if there is none. The fonts are tried in a fixed
-    order (regular faces first, the broadest first, then by file name), so a build draws a character with the same font every time."""
-    global _installed
-    if _installed is None:
-        from matplotlib import font_manager
-        from matplotlib.ft2font import FT2Font
-        found = []
-        for path in font_manager.findSystemFonts():
-            if not path.lower().endswith(('.ttf', '.ttc')):
-                continue
-            try:
-                face = FT2Font(path)
-            except Exception:                       # unreadable font file
-                continue
-            regular = face.style_name.lower() in ('regular', 'normal', 'book', 'roman')
-            cmap = set(face.get_charmap())
-            found.append((not regular, -len(cmap), os.path.basename(path).lower(), path, cmap))
-        _installed = [[path, cmap, None] for *_, path, cmap in sorted(found)]
-    for entry in _installed:
+    """Name of the first installed font (_installed_fonts) that has ch, registered on first use; None if there is none."""
+    for i, entry in enumerate(_installed_fonts()):
         path, cmap, name = entry
         if ord(ch) not in cmap:
             continue
         if name is None:
-            name = f'Installed{_installed.index(entry)}'
+            name = f'Installed{i}'
             try:
                 pdfmetrics.registerFont(TTFont(name, path, subfontIndex=0))
             except Exception:                       # PostScript outlines or embedding not allowed: skip this font
@@ -168,10 +169,12 @@ def _runs(text, font):
 
 
 def _plain_width(text, font, size):
+    """Width of a text without markup or equations, in points, each character in the font that can draw it (_runs)."""
     return sum(pdfmetrics.stringWidth(t, f, size) for f, t in _runs(text, font))
 
 
 def _plain_draw(c, x, y, text, font, size):
+    """Draw a text without markup or equations at baseline y, each character in the font that can draw it (_runs)."""
     for f, t in _runs(text, font):
         c.setFont(f, size)
         c.drawString(x, y, t)
@@ -200,8 +203,8 @@ def style_of(lines):
     """(font, size, colour) of most of the text in lines (dicts with font, size, color and text, as in the slide map): counted by
     characters, so short lines (bullets, labels) do not outvote it. None when there are no lines."""
     count = Counter()
-    for l in lines:
-        count[(l['font'], l['size'], l['color'])] += len(l['text'])
+    for ln in lines:
+        count[(ln['font'], ln['size'], ln['color'])] += len(ln['text'])
     return count.most_common(1)[0][0] if count else None
 
 
@@ -223,23 +226,19 @@ REWRITES = [    # LaTeX that mathtext lacks -> what it has (in this order)
     (r'\\xleftarrow\{((?:[^{}]|\{[^{}]*\})*)\}', r'\\overset{\1}{\\longleftarrow}'),
 ]
 _equations = {}
-_engine = None
 
 
-def _load():
+@functools.cache
+def _engine():
     """matplotlib is imported only when an equation is drawn."""
-    global _engine
-    if _engine is None:
-        try:
-            import matplotlib
-            matplotlib.use('Agg')
-            matplotlib.rcParams['mathtext.fontset'] = 'cm'           # Computer Modern: the look of LaTeX (STIX for some equations, see _equation)
-            from matplotlib.font_manager import FontProperties
-            from matplotlib.mathtext import MathTextParser
-        except ImportError:
-            raise UserError('equations ($...$) need matplotlib: run  pip install matplotlib') from None
-        _engine = (MathTextParser('agg'), FontProperties)
-    return _engine
+    try:
+        import matplotlib
+        matplotlib.use('Agg')
+        from matplotlib.font_manager import FontProperties
+        from matplotlib.mathtext import MathTextParser
+    except ImportError:
+        raise UserError('equations ($...$) need matplotlib: run  pip install matplotlib') from None
+    return MathTextParser('agg'), FontProperties
 
 
 def _pieces(text):
@@ -263,7 +262,7 @@ def _equation(expr, size, color='#000000'):
         tex = expr
         for pattern, new in REWRITES:
             tex = re.sub(pattern, new, tex)
-        parser, font_properties = _load()
+        parser, font_properties = _engine()
         # Computer Modern maps letters, Greek and maths symbols right but draws other characters (£ ß é, currency) as wrong glyphs:
         # an equation that holds one is typeset in STIX instead, which has them
         others = [ch for ch in tex if ord(ch) > 127 and not ('\u0370' <= ch <= '\u03ff' or '\u2190' <= ch <= '\u22ff' or '\u27c0' <= ch <= '\u2aff')]
@@ -301,12 +300,14 @@ def _line_runs(text, font, size, literal):
         return [(text, font, size, 0.0)]
     family, _, style = font.partition('-')
     open_tags, out, pos = [], [], 0
+
     def emit(t):
         if t:
             bold, italic = 'B' in style or 'b' in open_tags, 'I' in style or 'i' in open_tags
             shift = next((SHIFT[t_] for t_ in reversed(open_tags) if t_ in SHIFT), (1.0, 0.0))
             f = styled(family, bold, italic) if family in STANDARD else font
             out.append((t, f, size * shift[0], size * shift[1]))
+
     for m in LINE_TAG.finditer(text):
         emit(text[pos:m.start()])
         pos = m.end()
@@ -314,7 +315,7 @@ def _line_runs(text, font, size, literal):
             emit(ENTITY[m.group(3)])
         elif m.group(1):
             if m.group(2) in open_tags:
-                open_tags.reverse(); open_tags.remove(m.group(2)); open_tags.reverse()
+                del open_tags[len(open_tags) - 1 - open_tags[::-1].index(m.group(2))]        # the last one opened
         else:
             open_tags.append(m.group(2))
     emit(text[pos:])

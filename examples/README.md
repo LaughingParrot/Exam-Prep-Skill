@@ -103,7 +103,7 @@ The skill ends with a reply that lists every doubt. For these examples it would 
 ## Rebuild
 
 ```bash
-pip install reportlab pypdf pdfplumber openpyxl pillow matplotlib pypdfium2
+pip install -r requirements.txt
 python examples/make_inputs.py      # only to regenerate the inputs (the Chinese one needs a CJK font installed)
 python examples/build_all.py        # or name some examples: python examples/build_all.py biology-photosynthesis
 ```

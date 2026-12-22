@@ -1,5 +1,5 @@
 {
- "built": "2026-12-22 19:20:23",
+ "built": "2026-12-22 20:48:41",
  "inputs": {
   "config": {
    "path": "config.py",
@@ -21,8 +21,8 @@
    "path": "IMG_2211.pdf",
    "sha256_16": "f497afa45bf93a88"
   },
-  "typed\\IMG_2211_reads.json": {
-   "path": "work\\typed\\IMG_2211_reads.json",
+  "typed/IMG_2211_reads.json": {
+   "path": "work/typed/IMG_2211_reads.json",
    "sha256_16": "99d11586287a3667"
   }
  },

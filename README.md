@@ -265,14 +265,14 @@ It was tested on decks in maths, physics, chemistry, biology, economics, account
 - **All or nothing.** The outputs are written to a staging folder and moved into place together, and only after verification passes. A failed run leaves the previous outputs exactly as they were. A file open in a viewer stops the build before anything changes.
 - **Inputs are never overwritten.** An output name or folder that would replace an input is refused.
 - **Clear errors.** Missing, empty, password-locked, damaged or non-PDF files are named as such. So are page numbers past the end of a file, unsafe output names, LaTeX outside the supported subset, broken markup, bad table or diagram arguments and malformed readings, mostly with their config.py line. None of them ends in a traceback.
-- **A record of every build.** `build.json` holds the hash of every input and output, the page counts and the verification report. Identical inputs produce byte-identical outputs.
+- **A record of every build.** `build.json` holds the hash of every input and output, the page counts and the verification report, with paths relative to your `config.py`, so sharing it does not reveal your folders. Identical inputs produce byte-identical outputs.
 
 ## Limits
 
 - **Arabic, Hebrew, Indic and Thai text** on inserted slides is drawn as separate letters, left to right. The build warns `shaping`, and transliteration avoids it. Original slides are unaffected.
 - **A character that no font on the machine has** shows as an empty box. The build warns `glyphs` and names the character.
 - **The equation renderer** is matplotlib's LaTeX subset. It has no `align` or other environments, and no `\boxed`, `\cancel` or `\underbrace`. Write one equation per line instead.
-- **A long table cell** shrinks to fit its column; it does not wrap.
+- **A table with many long cells** is set a little smaller, then its long cells wrap; a very wide table can still end up in small print.
 - **The inserted pages' own labels** ("Solve Set", "Solution", the legend, the footers) are in English. Questions and answers keep the language of their sources.
 
 ## Repository layout
@@ -287,13 +287,22 @@ skills/exam-prep-slides/          the skill: this folder is what gets zipped and
 │   └── architecture.md           modules, data flow, safety guarantees, how to extend
 └── scripts/
     ├── base.py                   errors, reports, atomic writes, staging, hashing, PDF checks
+    ├── reading.py                words of any script, word gaps, figures, blank pages
     ├── typeset.py                fonts with fallback, LaTeX equations
-    ├── render.py                 slide looks, elements, page flow
+    ├── looks.py                  slide looks, measured from the deck or registered by hand
+    ├── elements.py               text, notes, tables, code, columns
+    ├── diagram.py                boxes and arrows, laid out by themselves or by hand
+    ├── slide.py                  one inserted slide, and the flow of elements over slides
     ├── notes.py                  places a note without covering anything
+    ├── slidemap.py               the slide map: one careful read of every slide
+    ├── chapters.py               checks the bookmarks, proposes chapters
+    ├── typeddoc.py               typed versions of question and answer documents
+    ├── verify.py                 the checks of every reading, contact and review sheets
     ├── scan.py                   CLI: reads and verifies slides and documents
     ├── plan.py                   the config API, validation, weights, marks, chapters, tags
     ├── index.py                  the question index workbook
     └── build.py                  CLI: draw, merge, verify, publish
+tests/                            the test suite; it makes its own small course
 package.sh                        builds dist/exam-prep-slides.zip
 examples/                         eight complete runs: inputs, config.py, checks.py, readings, outputs, previews
 ├── make_inputs.py                generates the example slides and question documents
@@ -322,7 +331,9 @@ No, it is a community skill.
 
 Issues and pull requests are welcome, especially new elements and bug reports with a sample deck that isn't copyrighted. Read [`references/architecture.md`](skills/exam-prep-slides/references/architecture.md) first: it covers the module boundaries, the safety guarantees, and how to add an element, a check, a source kind or an index sheet.
 
-Before sending a change to the scripts, run `python examples/build_all.py`: every example must still end `STATUS: CLEAN`. Then look at the changed previews.
+Before sending a change to the scripts:
+1. Run `python -m unittest discover tests` (about a minute). It covers bad inputs, several languages, documentation and privacy.
+2. Run `python examples/build_all.py`. Every example must still end `STATUS: CLEAN`; then look at the changed previews.
 
 To make the zip yourself, run `./package.sh`; it writes `dist/exam-prep-slides.zip`. Publishing a release attaches it automatically.
 

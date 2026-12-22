@@ -43,6 +43,8 @@ Scripts are in `scripts/`. The libraries are reportlab, pypdf, pdfplumber, openp
 - `references/readings.md`: the formats of the readings files, and the verification codes.
 - `references/architecture.md`: the scripts, for maintaining and extending the skill.
 
+Only `scan.py` and `build.py` are run; the other scripts are modules they use, and config.py imports `plan`. Do not edit the scripts during a run. For the exact arguments of an element or a config function, read its docstring (`plan.py`, `elements.py`, `diagram.py`).
+
 ## Rules
 **Originals**
 - **R1. Never alter an original slide's content.** Nothing on it is removed, moved or rewritten.
@@ -55,7 +57,7 @@ Scripts are in `scripts/`. The libraries are reportlab, pypdf, pdfplumber, openp
 - **R3. Identify every document from its content. The file name is only a hint.** File names are often right, but they can be meaningless (`scan_0042.pdf`) or wrong. Decide what each document is from its heading, course code, date, numbering and printed marks. `scan.py docs` prints these as IDENTIFY hints.
   - **Kind:** exam, practice, tutorial, assignment, book or other.
   - **Title and date:** only as printed. Never invent a missing title or date.
-  - **Name:** what the slides show for it. It is the file name when that is meaningful (`23-24 Sem 1 Part A Ques`); give a short `name=` (at most 32 characters, unique) when the file name is meaningless or shared by several sources (`Tutorial 3`, `2024 Final`).
+  - **Name:** what the slides show for it. It is the file name when that is meaningful (`2024 Final Part A`); give a short `name=` (at most 32 characters, unique) when the file name is meaningless or shared by several sources (`Tutorial 3`, `2024 Final`).
   - **Made for this course or not:** a book or another course's material is not.
   - **Answer file:** which file holds its answers.
   - Accept a pairing of a source with an answer file only when at least two independent signals agree, for example the title, the date, the question numbers and marks, or an answer that quotes its question. Record every doubt in `unsure=`; the final reply lists them.

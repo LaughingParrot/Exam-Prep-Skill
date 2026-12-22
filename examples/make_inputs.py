@@ -25,10 +25,12 @@ SCAN_FONT_CANDIDATES = ['C:/Windows/Fonts/segoepr.ttf', 'C:/Windows/Fonts/arial.
 
 
 def _first(paths):
+    """The first of these paths that exists, or None."""
     return next((p for p in paths if os.path.exists(p)), None)
 
 
 def _stix():
+    """Register matplotlib's STIX font, which has the maths symbols the PDF fonts lack, and return its name."""
     if 'STIX' not in pdfmetrics.getRegisteredFontNames():
         import matplotlib
         pdfmetrics.registerFont(TTFont('STIX', os.path.join(os.path.dirname(matplotlib.__file__), 'mpl-data', 'fonts', 'ttf', 'STIXGeneral.ttf')))
@@ -53,6 +55,7 @@ def _runs(text, font):
 
 
 def say(c, x, y, text, font, size, align='l'):
+    """Draw one line at baseline y, each character in a font that has it; align l or c (centred on x)."""
     runs = _runs(text, font)
     w = sum(pdfmetrics.stringWidth(t, f, size) for f, t in runs)
     x -= w / 2 if align == 'c' else 0
@@ -61,6 +64,7 @@ def say(c, x, y, text, font, size, align='l'):
 
 
 def cjk_font():
+    """Register a Chinese font of this machine and return its name; stop with a message when there is none."""
     if 'CJK' not in pdfmetrics.getRegisteredFontNames():
         path = _first(CJK_CANDIDATES)
         if not path:
@@ -100,6 +104,7 @@ def deck(path, slides, style, bookmarks=None):
 
 
 def _slide(c, s, st, n):
+    """Draw slide n from its description s (see deck) in the style st."""
     W, H = st['size']
     if s.get('photo'):                                   # a full-bleed photograph behind white text, as section slides often are
         c.drawImage(ImageReader(_photo(W, H)), 0, 0, W, H)
@@ -157,6 +162,7 @@ def _slide(c, s, st, n):
 
 
 def _table(c, rows, x, y, w, st):
+    """Draw a table centred in width w with its top at y: the first row is the header, in the style's accent colour."""
     fs, rh = st['size_body'] * 0.8, st['size_body'] * 1.6
     ws = [max(sum(pdfmetrics.stringWidth(t, f, fs) for f, t in _runs(str(r[i]), st['font'])) for r in rows) + 24 for i in range(len(rows[0]))]
     x0 = x + (w - sum(ws)) / 2
@@ -184,6 +190,7 @@ def _photo(W, H):
 
 
 def _pil_font(size, path=None):
+    """A Pillow font at this size: the given file, else a common one, else the built-in one."""
     p = path or _first(['C:/Windows/Fonts/arial.ttf', '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'])
     return ImageFont.truetype(p, size) if p else ImageFont.load_default()
 
@@ -255,6 +262,7 @@ def _scan(lines):
 # ---------------------------------------------------------------------------------------------------- the examples
 
 def mathematics():
+    """Calculus: a deck with nested bookmarks, two exams, a tutorial, a handwritten key and a book scan."""
     d = os.path.join(HERE, 'mathematics-calculus')
     st = dict(size=(720, 540), band=('#1F3864', 60), title_on_band=True, tfont='Helvetica-Bold', tsize=26, tcolor='#1F3864', font='Helvetica',
               size_body=19, body='#222222', bullet=('•', '–'), bcolor='#1F3864', footer='MATH 101 · Calculus I', accent='#1F3864')
@@ -306,6 +314,7 @@ def mathematics():
 
 
 def physics():
+    """Mechanics: a 16:9 deck without bookmarks, a test and a phone photo of a problem sheet."""
     d = os.path.join(HERE, 'physics-newtons-laws')
     st = dict(size=(960, 540), band=('#0B6E4F', 8), tfont='Helvetica-Bold', tsize=32, tcolor='#0B6E4F', font='Helvetica', size_body=20,
               body='#1A1A1A', bullet=('▪', '◦'), bullet_font='Helvetica', bcolor='#0B6E4F', footer='PHY 110 Mechanics', accent='#0B6E4F', margin=50)
@@ -336,6 +345,7 @@ def physics():
 
 
 def economics():
+    """Economics: a deck with symbol-font bullets, a choice paper and a book excerpt."""
     d = os.path.join(HERE, 'economics-supply-and-demand')
     st = dict(size=(720, 540), band=('#8C1C13', 70), title_on_band=True, tfont='Helvetica-Bold', tsize=28, tcolor='#8C1C13', font='Helvetica',
               size_body=18, body='#2B2B2B', bullet=('■', '□'), bullet_font='ZapfDingbats', bcolor='#8C1C13', footer='ECON 100 Principles of Economics', accent='#8C1C13')
@@ -374,6 +384,7 @@ def economics():
 
 
 def biology():
+    """Biology: a dark deck with a slide that is only a picture, and a quiz with multiple choice."""
     d = os.path.join(HERE, 'biology-photosynthesis')
     st = dict(size=(960, 540), bg='#0F1A14', band=('#2E7D32', 6), tfont='Helvetica-Bold', tsize=34, tcolor='#A5D6A7', font='Helvetica', size_body=21,
               body='#F1F1F1', bullet=('•', '–'), bcolor='#A5D6A7', footer='BIO 120 Plant Biology', footer_ink='#9E9E9E', accent='#2E7D32',
@@ -404,6 +415,7 @@ def biology():
 
 
 def history():
+    """History: a serif deck with a photo slide, an essay paper and a marking scheme."""
     d = os.path.join(HERE, 'history-first-world-war')
     st = dict(size=(720, 540), bg='#FBF7EE', band=('#5B3A29', 4), tfont='Times-Bold', tsize=30, tcolor='#5B3A29', font='Times-Roman', size_body=20,
               body='#2A2118', bullet=('•', '–'), bcolor='#5B3A29', footer='HIST 210 Europe 1870-1919', accent='#5B3A29')
@@ -435,6 +447,7 @@ def history():
 
 
 def computing():
+    """Algorithms: a 16:9 deck, an exam, and a key whose code does not run as written."""
     d = os.path.join(HERE, 'computer-science-sorting')
     st = dict(size=(960, 540), band=('#263238', 64), title_on_band=True, tfont='Helvetica-Bold', tsize=28, tcolor='#263238', font='Helvetica', size_body=19,
               body='#212121', bullet=('>', '-'), bcolor='#00897B', footer='CS 102 Data Structures and Algorithms', accent='#00897B', margin=48, eqfont='Courier')
@@ -463,6 +476,7 @@ def computing():
 
 
 def french():
+    """History in French: a deck, a paper and its corrigé."""
     d = os.path.join(HERE, 'francais-revolution-francaise')
     st = dict(size=(720, 540), band=('#002395', 10), tfont='Times-Bold', tsize=30, tcolor='#002395', font='Times-Roman', size_body=20,
               body='#1B1B1B', bullet=('•', '–'), bcolor='#ED2939', footer='HIS 105 · Histoire moderne', accent='#002395')
@@ -491,6 +505,7 @@ def french():
 
 
 def chinese():
+    """Geometry in Chinese: a deck and a paper with its answers inside."""
     d = os.path.join(HERE, 'zhongwen-pythagorean-theorem')
     f = cjk_font()
     st = dict(size=(960, 540), band=('#B71C1C', 60), title_on_band=True, tfont=f, tsize=30, tcolor='#B71C1C', font=f, size_body=22,

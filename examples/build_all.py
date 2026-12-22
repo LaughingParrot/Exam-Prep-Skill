@@ -43,6 +43,7 @@ def run(folder, *args):
 
 
 def contact_sheet(pdf, path, cols=6, width=260):
+    """Save every page of a PDF as thumbnails, cols to a row, each width pixels wide, in one picture."""
     doc = pypdfium2.PdfDocument(pdf)
     thumbs = []
     for i in range(len(doc)):
@@ -62,12 +63,14 @@ def contact_sheet(pdf, path, cols=6, width=260):
 
 
 def page_png(pdf, page, path, width=960):
+    """Save one page of a PDF as a picture, width pixels wide."""
     doc = pypdfium2.PdfDocument(pdf)
     p = doc[page - 1]
     p.render(scale=width / p.get_width()).to_pil().convert('RGB').save(path, optimize=True)
 
 
 def build(name):
+    """Scan, check, build and render one example. Stops the program at the first step that is not clean."""
     folder = os.path.join(HERE, name)
     docs = sorted(os.path.basename(f) for f in glob.glob(os.path.join(folder, '*.pdf')) if os.path.basename(f) != 'slides.pdf')
     run(folder, os.path.join(SCRIPTS, 'scan.py'), 'slides', 'slides.pdf', 'work')

@@ -1,7 +1,5 @@
 """Recompute every computed answer of this example (SKILL.md R12). Run: python checks.py
 config.py draws the insertion-sort trace, the code and the quicksort run from here, so the slides show what was run."""
-import math
-
 # ---- Q1: each pass of insertion sort on [5, 2, 4, 6, 1, 3]
 START = [5, 2, 4, 6, 1, 3]
 

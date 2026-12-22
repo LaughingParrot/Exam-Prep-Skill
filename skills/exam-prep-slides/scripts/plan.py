@@ -5,7 +5,7 @@ config.py begins with  `from plan import *`  (reference: references/config.md) a
   records    source()  topic()  question() with At() places and Key() answers  annotate()  look()  retag()  register_template()
              A source of kind 'slides' is the lecture deck itself: a question asked on a slide (an exercise the slides set) is
              solved right after that slide instead of in its topic's solve set.
-  elements   T B H N AI  and  Text Note Gap Break Code Table Columns Diagram (render.py)
+  elements   T B H N AI  and  Text Note Gap Break Code Table Columns Diagram (elements.py, diagram.py)
 
 load(path)          runs config.py against a fresh registry and checks every record        -> Plan
 Plan.resolve(smap)  checks the plan against the slide map; derives chapters, topic chapters, slide tags
@@ -24,12 +24,15 @@ import os
 import re
 import sys
 import traceback
+from collections import Counter
 from dataclasses import dataclass
 from statistics import median
 from typing import Optional
 
 from base import UserError, chapter_of, natural, page_range, pdf_pages
-from render import TEMPLATES, Break, Code, Columns, Diagram, El, Gap, Note, Table, Text, register_template, walk
+from diagram import Diagram
+from elements import Break, Code, Columns, El, Gap, Note, Table, Text, walk
+from looks import TEMPLATES, register_template
 
 __all__ = ['source', 'topic', 'At', 'Key', 'question', 'annotate', 'look', 'retag', 'register_template',
            'T', 'B', 'H', 'N', 'AI', 'Text', 'Note', 'Gap', 'Break', 'Code', 'Table', 'Columns', 'Diagram']
@@ -75,6 +78,7 @@ class Source:
 
     @property
     def year(self):
+        """The year of the date, or None when undated."""
         m = YEAR.search(self.date or '')
         return int(m.group()) if m else None
 
@@ -85,17 +89,13 @@ class Source:
 
     @property
     def stem(self):
+        """The file name without its extension."""
         return os.path.splitext(os.path.basename(self.file))[0]
 
     @property
     def name(self):
         """The short name the study copy shows: name= as given in config.py, else the file name without its extension."""
         return self.short or self.stem
-
-    @property
-    def heading(self):
-        """Title and date as the document states them ('' if it states neither)."""
-        return ', '.join(p for p in (self.title, self.date) if p)
 
 
 @dataclass
@@ -124,6 +124,9 @@ class Answer:
 
 @dataclass
 class Topic:
+    """A heading that groups questions.
+      range   (first, last) slides that teach it, or None    anchor  the slide its solve set follows
+      chapter its chapter's title (Plan.resolve fills it in when config.py gives none)    where  its config.py line"""
     key: str
     name: str
     range: Optional[tuple]
@@ -134,6 +137,8 @@ class Topic:
 
 @dataclass(eq=False)
 class Question:
+    """One task with its data, and every place it was asked. q and a are lists of elements; answer, by, size, hint and taught are as in
+    question(); where is its config.py line; id ('Q001', ...) is set in topic order."""
     topic: str
     places: list
     q: list
@@ -153,11 +158,13 @@ class Question:
 
     @property
     def total(self):
+        """The marks of all its places together (its share of the weightage)."""
         return sum(p.used for p in self.places)
 
 
 @dataclass
 class Annotation:
+    """A note on an original slide, or the IDEA slide that replaces it; the fields are the arguments of annotate()."""
     page: int
     target: object
     text: str
@@ -170,7 +177,10 @@ class Annotation:
 
 
 class _Registry:
+    """What one run of config.py declared, and every problem found on the way. load() starts a fresh one for each config."""
+
     def __init__(self, path=''):
+        """path = the config file, so that problems can cite its lines."""
         self.path = os.path.normcase(os.path.abspath(path)) if path else ''
         self.sources, self.topics, self.questions, self.notes, self.looks, self.retags, self.problems = {}, {}, [], [], {}, [], []
 
@@ -187,14 +197,17 @@ def _where():
 
 
 def _bad(where, msg):
+    """Record a problem of the record declared at `where` (_where)."""
     _R.problems.append(f'{where}: {msg}')
 
 
 def _number(v):
+    """True for a positive number."""
     return isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0
 
 
 def _elements(v):
+    """True for a non-empty list of elements."""
     return isinstance(v, (list, tuple)) and v and all(isinstance(e, El) for e in v)
 
 
@@ -211,7 +224,14 @@ def _ai_lines(elements):
 # ---------------------------------------------------------------------------------------------------- the config API
 
 def source(id, file, kind, *, name=None, title=None, date=None, key=None, for_course=None, weight=None, total=None, unsure=None):
-    """Declare a document that holds questions (references/config.md, Sources). name = the short name the study copy shows."""
+    """Declare a document that holds questions (references/config.md, Sources).
+      id          short handle used only in config.py       file    its PDF, relative to config.py
+      kind        one of KINDS; 'slides' = the lecture deck itself, for the exercises it sets
+      name        the short name the study copy shows, at most NAME_MAX characters; default: the file name without its extension
+      title date  exactly as printed, or left out; the date's 4-digit year decides order and weight
+      key         the answer file when it is separate       for_course  made for this course? default: yes, except for a book
+      weight      overrides the recency weight              total   the total marks it states
+      unsure      a sentence on any doubt about it; shown in the index workbook"""
     w = _where()
     if name is not None and not (isinstance(name, str) and name.strip()):
         _bad(w, f'source {id!r}: name must be a short text, such as the file name or "Tutorial 3"')
@@ -229,7 +249,11 @@ def source(id, file, kind, *, name=None, title=None, date=None, key=None, for_co
 
 
 def topic(key, name, *, slides=None, anchor=None, chapter=None):
-    """Declare a topic: slides = (first, last) original slides that teach it; anchor = the slide its solve set follows."""
+    """Declare a topic (references/config.md, Topics). Solve sets appear in the order topics are declared.
+      key      handle for question()                         name     the heading the study copy shows
+      slides   (first, last) original slides that teach it   anchor   the slide its solve set follows; default: last
+      chapter  a chapter title; default: the chapter that holds the anchor
+    A topic the slides do not teach gives only anchor=."""
     w = _where()
     if key in _R.topics:
         _bad(w, f'topic {key!r} is declared twice')
@@ -242,7 +266,9 @@ def topic(key, name, *, slides=None, anchor=None, chapter=None):
 
 
 def At(source, label, page, marks=None):
-    """A place where a question is asked: At(source id, label as printed, page in the source file, marks as printed or None)."""
+    """A place where a question is asked; question() takes a list of them.
+      source  a source id    label  the question's label as printed ('Q3', '4(b)')
+      page    its page in the source file    marks  the marks printed there, or None"""
     if not isinstance(page, int) or page < 1:
         _bad(_where(), f'At({source!r}, {label!r}): page must be a page number of the source file')
     if marks is not None and not _number(marks):
@@ -259,7 +285,14 @@ def Key(source, pages):
 
 
 def question(topic, asked, q, a, *, answer=None, by='key', size=None, hint=None, taught=()):
-    """Declare a question ONCE, with every place it was asked (references/config.md, Questions)."""
+    """Declare a question ONCE, with every place it was asked (references/config.md, Questions).
+      topic   a topic key              asked  [At(...), ...], one per source
+      q, a    lists of elements: the question and its solution; q=None only for an exercise that stands on a slide
+      answer  Key(source, pages): where the official answer is
+      by      'key' transcribed | 'key+ai' transcribed, completed with AI(...) lines | 'ai' no source answers it (then no answer=)
+      size    'small' | 'mid' | 'big', judged from the solution; needed when a place states no marks
+      hint    a one-line intuition for the question slide
+      taught  slides outside the topic's range that the question needs"""
     w = _where()
     if isinstance(asked, Place):
         asked = [asked]
@@ -287,8 +320,11 @@ def question(topic, asked, q, a, *, answer=None, by='key', size=None, hint=None,
 
 
 def annotate(page, target, text, *, idea=None, title=None, look=None, idea_only=False):
-    """A short note on an original slide (target: (x0, top, x1, bottom) in points from the top-left, or text on the slide);
-    when it cannot be placed, an IDEA slide with `idea` follows the slide instead."""
+    """Put a short note on an original slide, for a step an asked question needs and the slide leaves out (SKILL.md R10).
+      page    the slide     target  what the note points at: (x0, top, x1, bottom) in points from the top-left, or a text on the slide
+      text    the note      idea    elements of the IDEA slide that follows instead when the note fits nowhere; default: the note's text
+      title   the IDEA slide's title after 'Idea: '; default: the slide's own      look  its template
+      idea_only=True inserts the IDEA slide without trying the note"""
     w = _where()
     if not (isinstance(target, str) or (isinstance(target, (tuple, list)) and len(target) == 4 and target[0] < target[2] and target[1] < target[3])):
         _bad(w, 'target must be (x0, top, x1, bottom) with x0 < x1 and top < bottom, or a text found on the slide')
@@ -340,7 +376,8 @@ def AI(text, size=None, **k):
 # ---------------------------------------------------------------------------------------------------- loading
 
 def load(path):
-    """Run config.py against a fresh registry and return the checked Plan."""
+    """Run config.py and return its checked Plan. Every call starts from a fresh registry, so nothing carries over from another config.
+    Raises one UserError that lists every problem with its config.py line."""
     global _R
     path = os.path.abspath(path)
     if not os.path.isfile(path):
@@ -363,13 +400,21 @@ def load(path):
 
 
 def _fail(what, problems):
+    """Raise one UserError that lists all the problems. what = the headline."""
     raise UserError(f'{what}: {len(problems)} problem(s)\n' + '\n'.join('  ' + p for p in problems))
 
 
 class Plan:
-    """The checked plan. After resolve(smap): chapters, tags and every topic's chapter are set."""
+    """The checked plan. It is complete after resolve(smap), which sets chapters, tags and every topic's chapter.
+      sources topics            {id: Source}, {key: Topic}          questions  [Question] in topic order
+      notes looks retags        the annotations, looks and tag corrections
+      slides work output_pdf output_index    the settings, as absolute paths or file names
+      scale                     [(size, marks, basis)], the marks scale
+      chapters                  [(title, first slide)]              tags  {slide: 'KEY' | 'SKIM' | 'SKIP'}
+      warnings                  problems that do not stop a build"""
 
     def __init__(self, path, module, reg):
+        """Take over the declared records, check them all, and derive the order, weights and marks. Use load()."""
         self.path, self.folder = path, os.path.dirname(path)
         problems = list(reg.problems)
         for k in vars(module):
@@ -398,12 +443,22 @@ class Plan:
         return p if os.path.isabs(p) else os.path.join(self.folder, p)
 
     def _check(self):
-        """Every check that needs no slide map."""
-        out = self._check_outputs()
+        """Every check that needs no slide map. Returns the problems, each with its config.py line; nothing is raised here, so
+        that load() can report all of them at once."""
         name = os.path.basename(self.path)
+        out = self._check_outputs()
         if self.slides and not os.path.isfile(self.slides):
             out.append(f'{name}: SLIDES {self.slides} does not exist')
-        pages = {}                          # source file -> page count (None if it cannot be read)
+        lengths, unreadable = self._check_files()
+        out += unreadable + self._check_names() + self._check_deck_sources()
+        labels = {}                         # (source, label) -> the line of the question that already has this place
+        for q in self.questions:
+            out += self._check_question(q, lengths, labels)
+        return out + self._check_looks() + self._check_chapters()
+
+    def _check_files(self):
+        """({file: page count}, problems) of the question and answer files."""
+        lengths, out = {}, []
         for s in self.sources.values():
             for what, f in (('file', s.file), ('key', s.key)):
                 if not f:
@@ -412,55 +467,63 @@ class Plan:
                     out.append(f'{s.where}: source {s.id!r}: {what} {f!r} does not exist (paths are relative to config.py)')
                     continue
                 try:
-                    pages[f] = pdf_pages(self.file(f), f'source {s.id!r}: {what}')
+                    lengths[f] = pdf_pages(self.file(f), f'source {s.id!r}: {what}')
                 except UserError as e:
                     out.append(f'{s.where}: {e}')
-        out += self._check_names()
-        for s in self.sources.values():
-            if s.kind == 'slides' and self.slides and os.path.isfile(self.file(s.file)) and os.path.isfile(self.slides) and \
-                    not os.path.samefile(self.file(s.file), self.slides):
-                out.append(f"{s.where}: source {s.id!r}: kind 'slides' is the lecture deck itself; its file must be SLIDES")
-        seen = {}
-        for q in self.questions:
-            known = [p for p in q.places if p.source in self.sources]
-            twice = sorted({p.source for p in known if sum(x.source == p.source for x in known) > 1})
-            if twice:
-                out.append(f'{q.where}: {twice[0]!r} is a place of this question more than once: places are the sources that ask the same question; '
-                           'parts of one question are one place (label \'Q3(a-c)\') or separate questions')
-            if not q.q and not (known and all(self.sources[p.source].kind == 'slides' for p in known)):
-                out.append(f"{q.where}: q is missing: only a question asked on a slide (a source of kind 'slides') may leave it out")
-            if q.topic not in self.topics:
-                out.append(f'{q.where}: unknown topic {q.topic!r}; declare it with topic(...)')
-            refs = [p.source for p in q.places] + ([q.answer.source] if q.answer else [])
-            out += [f'{q.where}: unknown source {r!r}; declare it with source(...)' for r in refs if r not in self.sources]
-            for p in q.places:
-                n = pages.get(self.sources[p.source].file) if p.source in self.sources else None
-                if n and p.page > n:
-                    out.append(f'{q.where}: At({p.source!r}, {p.label!r}): page {p.page} is past the end of {self.sources[p.source].file} ({n} pages)')
-            if q.answer and q.answer.source in self.sources:
-                f = self.sources[q.answer.source].answers
-                n = pages.get(f)
-                late = [x for x in q.answer.pages if n and x > n]
-                if late:
-                    out.append(f'{q.where}: Key({q.answer.source!r}): page(s) {late} are past the end of its answer file {f} ({n} pages)')
-            for p in q.places:
-                k = (p.source, p.label)
-                if k in seen:
-                    out.append(f'{q.where}: {p.label} of {p.source!r} is already a place of the question at {seen[k]}: a question asked in several places is declared once, with all its places')
-                seen[k] = q.where
-        for page, (name, w) in self.looks.items():
-            if name not in TEMPLATES:
-                out.append(f'{w}: look({page}, {name!r}): no such template; register it first with register_template({name!r}, ...)')
-        for a in self.notes:
-            if a.look and a.look not in TEMPLATES:
-                out.append(f'{a.where}: annotate(look={a.look!r}): no such template')
-        ch = self.chapters_given
-        if ch is not None:
-            if not (isinstance(ch, (list, tuple)) and ch and all(isinstance(c, (list, tuple)) and len(c) == 2 and isinstance(c[1], int) for c in ch)):
-                out.append('CHAPTERS must be [(title, first slide), ...]')
-            elif len({c[1] for c in ch}) != len(ch):
-                out.append('CHAPTERS: two chapters start on the same slide')
+        return lengths, out
+
+    def _check_deck_sources(self):
+        """A source of kind 'slides' is the lecture deck itself."""
+        if not (self.slides and os.path.isfile(self.slides)):
+            return []
+        return [f"{s.where}: source {s.id!r}: kind 'slides' is the lecture deck itself; its file must be SLIDES" for s in self.sources.values()
+                if s.kind == 'slides' and os.path.isfile(self.file(s.file)) and not os.path.samefile(self.file(s.file), self.slides)]
+
+    def _check_question(self, q, lengths, labels):
+        """One question: its topic and sources exist, its pages are inside their files, and no place is declared twice. labels
+        collects the places of all questions."""
+        out, known = [], [p for p in q.places if p.source in self.sources]
+        counts = Counter(p.source for p in known)
+        twice = sorted(s for s, n in counts.items() if n > 1)
+        if twice:
+            out.append(f'{q.where}: {twice[0]!r} is a place of this question more than once: places are the sources that ask the same question; '
+                       'parts of one question are one place (label \'Q3(a-c)\') or separate questions')
+        if not q.q and not (known and all(self.sources[p.source].kind == 'slides' for p in known)):
+            out.append(f"{q.where}: q is missing: only a question asked on a slide (a source of kind 'slides') may leave it out")
+        if q.topic not in self.topics:
+            out.append(f'{q.where}: unknown topic {q.topic!r}; declare it with topic(...)')
+        refs = [p.source for p in q.places] + ([q.answer.source] if q.answer else [])
+        out += [f'{q.where}: unknown source {r!r}; declare it with source(...)' for r in refs if r not in self.sources]
+        for p in known:
+            f = self.sources[p.source].file
+            if p.page > lengths.get(f, p.page):
+                out.append(f'{q.where}: At({p.source!r}, {p.label!r}): page {p.page} is past the end of {f} ({lengths[f]} pages)')
+        if q.answer and q.answer.source in self.sources:
+            f = self.sources[q.answer.source].answers
+            late = [x for x in q.answer.pages if x > lengths.get(f, x)]
+            if late:
+                out.append(f'{q.where}: Key({q.answer.source!r}): page(s) {late} are past the end of its answer file {f} ({lengths[f]} pages)')
+        for p in q.places:
+            place = (p.source, p.label)
+            if place in labels:
+                out.append(f'{q.where}: {p.label} of {p.source!r} is already a place of the question at {labels[place]}: a question asked in several places is declared once, with all its places')
+            labels[place] = q.where
         return out
+
+    def _check_looks(self):
+        """Every template that look() and annotate(look=) name is registered."""
+        out = [f'{w}: look({page}, {name!r}): no such template; register it first with register_template({name!r}, ...)'
+               for page, (name, w) in self.looks.items() if name not in TEMPLATES]
+        return out + [f'{a.where}: annotate(look={a.look!r}): no such template' for a in self.notes if a.look and a.look not in TEMPLATES]
+
+    def _check_chapters(self):
+        """CHAPTERS, when given, is a list of (title, first slide) with no two chapters on one slide."""
+        ch = self.chapters_given
+        if ch is None:
+            return []
+        if not (isinstance(ch, (list, tuple)) and ch and all(isinstance(c, (list, tuple)) and len(c) == 2 and isinstance(c[1], int) for c in ch)):
+            return ['CHAPTERS must be [(title, first slide), ...]']
+        return ['CHAPTERS: two chapters start on the same slide'] if len({c[1] for c in ch}) != len(ch) else []
 
     def _check_names(self):
         """Short names: at most NAME_MAX characters, and no two sources alike (the file name alone cannot tell apart two sources
@@ -508,6 +571,7 @@ class Plan:
             q.id = f'Q{i:03d}'
 
     def _weights(self):
+        """Give every source without weight= its recency weight, and every source the reason for its weight."""
         years = sorted({s.year for s in self.sources.values() if s.for_course and s.year}, reverse=True)
         for s in self.sources.values():
             if s.weight is not None:
@@ -529,11 +593,17 @@ class Plan:
         stated = sorted(p.marks for _, p in places if p.marks is not None)
         n = len(stated)
         lo, hi = (stated[(n - 1) // 3], stated[2 * (n - 1) // 3]) if n else (None, None)
-        size_of = lambda m: 'small' if m <= lo else 'mid' if m <= hi else 'big'
+
+        def size_of(m):
+            return 'small' if m <= lo else 'mid' if m <= hi else 'big'
+
         groups = {c: [m for m in stated if size_of(m) == c] for c in SIZES} if n else {c: [] for c in SIZES}
         values = [median(groups[c]) if groups[c] else None for c in SIZES]
         known = [i for i, v in enumerate(values) if v is not None]
-        nearest = lambda i: min(known, key=lambda k: (abs(k - i), k))
+
+        def nearest(i):
+            return min(known, key=lambda k: (abs(k - i), k))
+
         basis = []
         for i, c in enumerate(SIZES):
             g = groups[c]
@@ -554,16 +624,43 @@ class Plan:
     # ---- against the slides
 
     def resolve(self, smap):
-        """Check every slide number against the deck and derive chapters, topic chapters and tags."""
-        self.n, out = smap.n, []
-        ok = lambda p: isinstance(p, int) and 1 <= p <= self.n
+        """Check every slide number against the deck (a slidemap.SlideMap) and derive what depends on the slides: chapters, each
+        topic's chapter, the tags, and the box of each note's target. Returns self; raises one UserError with every problem."""
+        self.n = smap.n
+        chapters = sorted(((str(t), int(p)) for t, p in self.chapters_given or smap.outline or []), key=lambda c: c[1])
+        out = self._check_slides() + self._resolve_notes(smap)
+        if not chapters:
+            out.append('the deck has no bookmarks and config.py sets no CHAPTERS: run scan.py slides ... --chapters and set CHAPTERS = [(title, first slide), ...]')
+        out += [f'CHAPTERS: {t!r} starts at slide {p}, outside the deck' for t, p in chapters if not self._in_deck(p)]
+        titles = {t for t, _ in chapters}
+        out += [f'{t.where}: topic {t.key!r}: chapter {t.chapter!r} is not one of the chapters' for t in self.topics.values() if t.chapter is not None and t.chapter not in titles]
+        if out:
+            _fail('the plan does not fit the slides', out)
+        self.chapters = chapters
         for t in self.topics.values():
-            if t.range and not (ok(t.range[0]) and ok(t.range[1])) or not ok(t.anchor):
-                out.append(f'{t.where}: topic {t.key!r}: slides {t.range} / anchor {t.anchor} outside the deck (1-{self.n})')
-        for q in self.questions:
-            out += [f'{q.where}: taught slide {p} is outside the deck (1-{self.n})' for p in q.taught if not ok(p)]
+            t.chapter = t.chapter or chapter_of(t.anchor, chapters) or chapters[0][0]
+        self.tags = self._tags(smap)
+        return self
+
+    def _in_deck(self, p):
+        """True if p is the number of a slide."""
+        return isinstance(p, int) and 1 <= p <= self.n
+
+    def _check_slides(self):
+        """The slide numbers of topics, taught=, look() and retag()."""
+        deck, out = f'(1-{self.n})', []
+        for t in self.topics.values():
+            if not all(map(self._in_deck, (t.range or ()) + (t.anchor,))):
+                out.append(f'{t.where}: topic {t.key!r}: slides {t.range} / anchor {t.anchor} outside the deck {deck}')
+        out += [f'{q.where}: taught slide {p} is outside the deck {deck}' for q in self.questions for p in q.taught if not self._in_deck(p)]
+        out += [f'{w}: look({p}, ...): slide {p} is outside the deck' for p, (_, w) in self.looks.items() if not self._in_deck(p)]
+        return out + [f'{w}: retag({a}, {b}, ...) is outside the deck {deck}' for a, b, _, w in self.retags if not self._in_deck(b)]
+
+    def _resolve_notes(self, smap):
+        """Set the box of every note's target. Returns the problems: no such slide, text not found, or a box outside the slide."""
+        out = []
         for a in self.notes:
-            if not ok(a.page):
+            if not self._in_deck(a.page):
                 out.append(f'{a.where}: annotate: slide {a.page} is outside the deck (1-{self.n})')
             elif isinstance(a.target, str):
                 a.box = smap.find_text(a.page, a.target)
@@ -574,25 +671,7 @@ class Plan:
                 pw, ph = smap.page(a.page)['w'], smap.page(a.page)['h']
                 if a.box[0] < 0 or a.box[1] < 0 or a.box[2] > pw or a.box[3] > ph:
                     out.append(f'{a.where}: annotate: box {a.target} is not inside slide {a.page} (0, 0, {pw:g}, {ph:g} points from the top-left)')
-        out += [f'{w}: look({p}, ...): slide {p} is outside the deck' for p, (_, w) in self.looks.items() if not ok(p)]
-        out += [f'{w}: retag({a}, {b}, ...) is outside the deck (1-{self.n})' for a, b, _, w in self.retags if not ok(b)]
-        chapters = self.chapters_given or smap.outline
-        if not chapters:
-            out.append('the deck has no bookmarks and config.py sets no CHAPTERS: run scan.py slides ... --chapters and set CHAPTERS = [(title, first slide), ...]')
-        else:
-            chapters = sorted(((str(t), int(p)) for t, p in chapters), key=lambda c: c[1])
-            out += [f'CHAPTERS: {t!r} starts at slide {p}, outside the deck' for t, p in chapters if not ok(p)]
-        titles = {t for t, _ in chapters or []}
-        for t in self.topics.values():
-            if t.chapter is not None and t.chapter not in titles:
-                out.append(f'{t.where}: topic {t.key!r}: chapter {t.chapter!r} is not one of the chapters')
-        if out:
-            _fail('the plan does not fit the slides', out)
-        self.chapters = chapters
-        for t in self.topics.values():
-            t.chapter = t.chapter or chapter_of(t.anchor, chapters) or chapters[0][0]
-        self.tags = self._tags(smap)
-        return self
+        return out
 
     def _tags(self, smap):
         """KEY: a slide that a question worth more than SMALL_MARKS needs, or that carries a note.
@@ -638,6 +717,7 @@ class Plan:
         return {t: tags.count(t) for t in SLIDE_TAGS}
 
     def questions_of(self, topic_key):
+        """Every question of a topic, in order."""
         return [q for q in self.questions if q.topic == topic_key]
 
     def solve_set(self, topic_key):

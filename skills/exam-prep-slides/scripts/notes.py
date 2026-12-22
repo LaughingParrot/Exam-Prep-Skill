@@ -1,4 +1,4 @@
-"""Notes drawn on an original slide: a short ▸ note (the look of render.Note), an outline round the target and a straight arrow.
+"""Notes drawn on an original slide: a short ▸ note (the look of elements.Note), an outline round the target and a straight arrow.
 
 place(doc, page_no, target_box, text, taken, size)  renders the slide, finds free space and returns the best placement, or
                                                (None, reason) when the note is too long or every position would cover something.
@@ -13,7 +13,8 @@ from PIL import ImageDraw, ImageFilter
 from reportlab.lib.colors import HexColor
 
 from base import ink_mask, page_image
-from render import CORNER_TAG, Note, Surface
+from elements import Note, Surface
+from slide import CORNER_TAG
 
 ACCENT = '#E08A1E'                  # outline and arrow; the box keeps Note's pale orange look
 WIDTHS = [260, 230, 200, 170, 140]  # box widths tried, widest first (a wide box needs fewer lines), for text of BASE_SIZE
@@ -29,6 +30,7 @@ INK = 40                            # a pixel this far from the slide's backgrou
 
 
 def text_size(body):
+    """Size of a note's text on a slide whose body text is `body` points."""
     return min(max(body * NOTE_TEXT, BASE_SIZE), MAX_SIZE)
 
 
@@ -66,6 +68,7 @@ def _integral(mask):
 
 
 def _free(table, x0, y0, x1, y1):
+    """True when the box (x0, y0, x1, y1) of the summed table holds no ink."""
     return table[y1][x1] - table[y0][x1] - table[y1][x0] + table[y0][x0] == 0
 
 
@@ -75,6 +78,7 @@ def _clamp(p, rect):
 
 
 def _widths(size):
+    """The box widths to try for a note set at size points, in points."""
     return [round(w * size / BASE_SIZE) for w in WIDTHS]
 
 
