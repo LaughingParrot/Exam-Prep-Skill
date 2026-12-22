@@ -41,22 +41,23 @@ To describe the picture on a slide that has text, add `diagram` or `note` to its
   - a figure as `[FIGURE: what it shows]`;
   - a word that cannot be read as `[?]`.
 - A page with a text layer keeps the PDF's text unless `"force": true`. A blank page needs no entry.
-- A page with a text layer that also holds a figure (a picture, or a drawing beyond table rules) gets `"figures": ["what the figure shows", ...]`: each is added to the typed text as a `[FIGURE: …]` line. When the drawing is only decoration or a box around text, set `"checked": true` instead.
+- A page with a text layer that also holds a figure (a picture, or a drawing beyond table rules) gets `"figures": ["what the figure shows", ...]`: each is added to the typed text as a `[FIGURE: …]` line. When the drawing is only decoration, a box around text or a reference sheet that no question asks about, set `"checked": true` instead. A student's handwriting on a scan is not a figure or a key: type it as `(handwritten on the scan, not printed: ...)`, or leave it out.
 - Review sheets `WORK/sheets/<id>_review_*.png` show each page beside its typed text.
 
 ## Verification codes
 | Code | Level | Meaning | What to do |
 |---|---|---|---|
-| `unread` | error | No text layer and no reading. | Read or type the page. |
+| `unread` | error | No text layer and no reading. | Read or type the page. (A slide or page with no ink is `blank`, an info: a blank slide is tagged SKIP; a blank page needs no entry.) |
 | `review` | warn | The model read the page. | View its review sheet; set `"checked": true` when it matches. |
 | `garbled` | warn | The text layer has unreadable characters. | Read the page from its picture, with `"force": true`. |
+| `ocr` | warn | A document page is a scan with a text layer made by OCR software. Such text can hold wrong words and scrambled tables and still look readable. | Compare it with its picture; set `"checked": true` when it matches, else type the page with `"force": true`. |
 | `spacing` | warn | The words of the text layer run together (several runs of 25 or more letters without a space; scripts written without spaces, such as Chinese, Japanese and Thai, are not counted). | Type the page from its picture, with `"force": true`. |
 | `unreadable` | warn | `?` or `[?]` in a reading. | Look again at a higher `--dpi`. |
 | `no-title` | warn | A content slide reading has no title line. | Add it, or check the slide. |
 | `overlap` | warn | Two line boxes overlap. | Fix the misplaced box. |
 | `ink-outside` | warn | Ink lies outside every line box (the blue box on the review sheet). | Add the missing lines, or describe the figure in `diagram`. |
 | `mostly-picture` | warn | A slide with a text layer is mostly a picture. | Describe it in `diagram` or `note`. |
-| `odd-size` | warn | The page size differs from the deck. | Check it; accept with `checked`. |
+| `odd-size` | warn | A stray page (fewer than 3 in a row) has a size other than the deck's. Sections of 3 or more pages in another size (a deck joined from 16:9 and 4:3 sessions) are only noted once, as info `sizes`. | Check it; accept with `checked`. |
 | `differs` | warn | A forced reading matches the text layer under 85 %. | Decide which is right. |
 | `sparse` | warn | Far less typed text than the page's ink suggests. | Type the missing part (a column, table or caption). |
 | `q-start`, `q-gap`, `q-repeat` | warn | Question numbers do not run 1, 2, 3 … | Find the missing page or the double-typed page, or `accept` with a reason (an excerpt, a choice of sections). |

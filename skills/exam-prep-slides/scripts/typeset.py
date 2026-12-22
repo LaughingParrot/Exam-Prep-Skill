@@ -333,6 +333,12 @@ def width(text, font, size, literal=False):
                for t, f, sz, _ in _line_runs(text, font, size, literal) for m, p in _pieces(t))
 
 
+def longest_word(text, font, size):
+    """Width of the widest part of a text that no line break can divide: a word or an equation."""
+    parts = [p for m, piece in _pieces(re.sub(r'</?[a-z][^>]*>', '', text)) for p in ([f'${piece}$'] if m else piece.split())]
+    return max((width(p, font, size) for p in parts), default=0)
+
+
 def draw(c, x, y, text, font, size, color='#000000', align='l', literal=False):
     """Draw one line with its baseline at y. align: 'l' (x = left end), 'c' (x = centre) or 'r' (x = right end).
     The caller sets the fill colour for text; equations are drawn in `color`. literal=True draws < and & tags as typed (code)."""

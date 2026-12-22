@@ -15,6 +15,8 @@ typed/<id>.json and .txt (typed version, with an identification profile), typed/
 
 Sections:  1 helpers   2 sheets   3 SlideMap   4 Verifier, SlideVerifier   5 chapters   6 TypedDoc   7 DocVerifier   8 command line
 SlideMap is what build.py and plan.py use. Slide coordinates are PDF points from the top-left.
+A slide with no text and no ink is blank: it is tagged SKIP and needs no reading. A deck that mixes page sizes in sections of 3 or more
+pages gets one `sizes` note instead of a warning per page.
 """
 import argparse
 import difflib
@@ -32,13 +34,15 @@ import pdfplumber
 from PIL import Image, ImageChops, ImageDraw, ImageFont
 from pypdf import PdfReader
 
-from base import PageImages, Report, UserError, atomic_write, cli, file_hash, ink_mask, ink_share, load_json, pdf_pages, save_image, save_json, status
+from base import PageImages, Report, UserError, atomic_write, cli, file_hash, ink_mask, ink_share, load_json, page_image, pdf_pages, save_image, save_json, status
 from typeset import family_of, style_of
 
 # ---------------------------------------------------------------------------------------------------- 1. helpers
 
 TITLE_ZONE, EDGE_ZONE = 0.33, 0.08      # the title is looked for in the top third; running headers and footers in the outer 8 %
 FIGURE_SHARE, FIGURE_SHAPES = 0.02, 6   # pictures covering 2 % of a slide or a page, or 6 drawn shapes, between its edges, are a figure
+BLANK = 0.0005                          # a page with less ink (share of pixels) is blank. Kept low: a short handwritten key (six lines is
+                                        # about 0.35 %) must never pass as blank, while reading a blank page costs only one look
 REPEATED = 3                            # a line printed on this many slides is the deck's boilerplate (course name, instructor, footer)
 REPEATED_LINES = 3                      # a cover slide prints at least this many boilerplate lines
 SPREAD = 10                             # ... that recur together this many slides apart (a slide built up step by step repeats lines nearby)
@@ -360,9 +364,10 @@ def read_slide(page, page_no):
             x0, top, x1, bottom = t.bbox
             if (x1 - x0) * (bottom - top) <= 0.7 * pw * ph and len(t.rows) >= 2:          # not the background or a band
                 tables.append(dict(x0=round(x0, 1), top=round(top, 1), x1=round(x1, 1), bottom=round(bottom, 1), rows=len(t.rows)))
-    return dict(page=page_no, w=round(pw, 1), h=round(ph, 1), title=title, lines=lines, header=' | '.join(l['text'] for l in header),
+    blank = not lines and ink_share(ink_mask(page_image(page, 24))) < BLANK
+    return dict(page=page_no, w=round(pw, 1), h=round(ph, 1), blank=blank, title=title, lines=lines, header=' | '.join(l['text'] for l in header),
                 footer=_running(footer), slide_no=_slide_no(reversed(header + footer)), body=body_style,
-                bullets=_bullet_levels(body), n_body=len(body), images=images, rects=rects, tables=tables, figure=figure, kind=_kind(title['text'] if title else ''),
+                bullets=_bullet_levels(body), n_body=len(body), images=images, rects=rects, tables=tables, figure=figure, kind='admin' if blank else _kind(title['text'] if title else ''),
                 terms=dict(_terms(' '.join(l['text'] for l in lines)).most_common(40)), source='text', read=None)
 
 
@@ -372,7 +377,7 @@ class SlideMap:
     pages[i] is the record of slide i+1: text lines (position, font, size, colour), title, running header and footer, slide number,
     key terms, kind (content, divider, agenda, summary, admin), body style, bullets, images, filled shapes, tables, and
     source = 'text' (read from the PDF) or 'model' (from slide_reads.json). outline = the top-level bookmarks [(title, page)]."""
-    VERSION = 9
+    VERSION = 10
 
     def __init__(self, pdf, digest, outline, pages, median_title_size):
         self.pdf, self.digest, self.outline, self.pages, self.median_title_size = pdf, digest, outline, pages, median_title_size
@@ -538,8 +543,8 @@ class SlideMap:
         return t['text'] if t else ''
 
     def unread(self):
-        """Slides with no text at all, not even a reading: the model must read them from contact sheets."""
-        return [p['page'] for p in self.pages if not p['lines']]
+        """Slides with no text at all, not even a reading, that are not blank: the model must read them from contact sheets."""
+        return [p['page'] for p in self.pages if not p['lines'] and not p.get('blank')]
 
     def checked(self):
         return {p['page'] for p in self.pages if p['read'] and p['read'].get('checked')}
@@ -614,6 +619,7 @@ class Verifier:
 class SlideVerifier(Verifier):
     """Checks that every slide was read properly. run() -> Report; review_tiles() -> the slides the model should look at."""
     FIX = 'read the slide from its picture and use "force": true'
+    SECTION = 3           # pages in a row of one size that make a section of the deck, not a stray page
     PICTURE = 0.5         # share of the slide covered by images that marks a mostly-picture slide
     BACKGROUND = 0.85     # a picture covering more of the slide is its background (a template's watermark), not content
     OUTSIDE = 0.15        # share of a read slide's ink outside every line box that suggests missing text or figures
@@ -626,14 +632,13 @@ class SlideVerifier(Verifier):
 
     def run(self):
         smap, rep = self.smap, self.report
-        sizes = Counter((round(p['w']), round(p['h'])) for p in smap.pages)
-        common = sizes.most_common(1)[0][0]
+        self._sizes()
         for p in smap.pages:
             n = p['page']
-            if not p['lines']:
+            if p.get('blank') and not p['lines']:
+                rep.add('info', n, 'blank', 'blank slide: tagged SKIP')
+            elif not p['lines']:
                 rep.add('error', n, 'unread', 'no text layer and no reading: view its contact sheet and add it to slide_reads.json')
-            if (round(p['w']), round(p['h'])) != common:
-                rep.add('warn', n, 'odd-size', f'page size {p["w"]:g}x{p["h"]:g} differs from the deck ({common[0]}x{common[1]})')
             if p['source'] == 'text' and p['lines']:
                 self._text_layer(n, '\n'.join(l['text'] for l in p['lines']))
                 self._pictured(p)
@@ -642,6 +647,27 @@ class SlideVerifier(Verifier):
                 if p['source'] == 'model':
                     self._reading(p, images)
         return rep
+
+    def _sizes(self):
+        """Page sizes. A deck assembled from several sessions or sources has sections of different sizes (16:9, then 4:3): each
+        section of SECTION pages or more is reported once as info. A short run of another size is a stray page: warn."""
+        runs = []                                        # [(width, height), first page, last page]
+        for p in self.smap.pages:
+            size = (round(p['w']), round(p['h']))
+            if runs and runs[-1][0] == size:
+                runs[-1][2] = p['page']
+            else:
+                runs.append([size, p['page'], p['page']])
+        if len(runs) == 1:
+            return
+        common = Counter(s for s, a, b in runs for _ in range(b - a + 1)).most_common(1)[0][0]
+        for size, a, b in runs:
+            if size != common and b - a + 1 < self.SECTION:
+                for n in range(a, b + 1):
+                    self.report.add('warn', n, 'odd-size', f'page size {size[0]}x{size[1]} differs from the deck ({common[0]}x{common[1]}): a stray page, or an export of mixed sizes')
+        sections = ', '.join(f'{a}-{b}: {w}x{h}' if a != b else f'{a}: {w}x{h}' for (w, h), a, b in runs if b - a + 1 >= self.SECTION)
+        if sections:
+            self.report.add('info', None, 'sizes', f'the deck has sections of different page sizes (slides {sections}); inserted pages take the size of their slide')
 
     def _pictured(self, p):
         """A slide that is mostly a picture, with little text: what it shows needs a description."""
@@ -828,8 +854,7 @@ class TypedDoc:
 
     pages[i] = {page, source: 'text' | 'model' | 'blank' | 'none', text, layer}; 'none' = no text layer and no reading yet."""
     MIN_CHARS = 40        # a page with less text has no usable text layer, unless it is not a picture (_short_but_whole)
-    BLANK = 0.0005        # a page with less ink (share of pixels) is blank. Kept low: a short handwritten key (six lines is
-                          # about 0.35 %) must never pass as blank, while reading a blank page costs only one look
+    SCAN = 0.85           # a page with text whose pictures cover this share is a scan: its text layer was guessed by OCR software
     ALLOWED = {'text', 'figures', 'force', 'checked'}       # fields of a reading
 
     def __init__(self, pdf_path, work_dir):
@@ -850,7 +875,7 @@ class TypedDoc:
                     usable = len(text.strip()) >= cls.MIN_CHARS or cls._short_but_whole(page, text)
                     figure = usable and has_figure(page, [t.bbox for t in page.find_tables()])
                     doc.pages.append(dict(page=i, source='text' if usable else 'none', text=text if usable else '', layer=text, checked=False,
-                                          figure=figure, figures=[]))
+                                          figure=figure, figures=[], scan=usable and cls._pictured(page) >= cls.SCAN))
         except Exception as e:
             raise UserError(f'document {pdf_path}: the PDF cannot be read page by page ({type(e).__name__}: {e}): ask for a fresh export') from None
         if os.path.exists(doc.reads_path):
@@ -859,7 +884,7 @@ class TypedDoc:
         if pending:
             with PageImages(doc.pdf) as images:
                 for p in pending:
-                    if ink_share(ink_mask(images.render(p['page'], 24))) < cls.BLANK:
+                    if ink_share(ink_mask(images.render(p['page'], 24))) < BLANK:
                         p['source'] = 'blank'
         doc.write()
         return doc
@@ -868,8 +893,12 @@ class TypedDoc:
     def _short_but_whole(page, text):
         """A short text layer is the whole page (a last question, a one-line answer) when the page is not mostly a picture:
         on a scan, a few characters are only a stamped page number or header over the photographed text."""
-        pictured = sum((i['x1'] - i['x0']) * (i['bottom'] - i['top']) for i in page.images) / (float(page.width) * float(page.height))
-        return bool(re.search(r'\w{2}', text)) and pictured < 0.3 and not _garbled(text)
+        return bool(re.search(r'\w{2}', text)) and TypedDoc._pictured(page) < 0.3 and not _garbled(text)
+
+    @staticmethod
+    def _pictured(page):
+        """Share of the page that pictures cover."""
+        return sum((i['x1'] - i['x0']) * (i['bottom'] - i['top']) for i in page.images) / (float(page.width) * float(page.height))
 
     @staticmethod
     def _layer_text(page):
@@ -970,6 +999,9 @@ class DocVerifier(Verifier):
                 self.report.add('info', n, 'blank', 'blank page')
             elif p['source'] == 'model':
                 self.report.add('warn', n, 'review', 'typed by the model: view its review sheet (page left, typed text right); if they match, set "checked": true')
+            if p['source'] == 'text' and p['scan']:
+                self.report.add('warn', n, 'ocr', 'a scan whose text layer was made by OCR software, which misreads words and scrambles tables without a sign: '
+                                f'compare it with the picture on its review sheet; set "checked": true if it matches, else {self.FIX}')
             if p['source'] == 'text' and p['figure'] and not p['figures']:
                 self.report.add('warn', n, 'figure', 'the page has a picture or a drawing that its text layer does not hold (a diagram, a graph, an answer '
                                 'written as an image): describe each in "figures" with every label, or set "checked": true if it is only decoration')
@@ -1107,7 +1139,7 @@ def _pages(spec, n, what):
 
 def cmd_slides(a):
     smap = SlideMap.open(a.pdf, a.work)
-    titles = ''.join(f"{p['page']}: {p['kind']:8} | {'[MODEL] ' if p['source'] == 'model' else '[NO TEXT] ' if not p['lines'] else ''}"
+    titles = ''.join(f"{p['page']}: {p['kind']:8} | {'[MODEL] ' if p['source'] == 'model' else '[BLANK] ' if p.get('blank') and not p['lines'] else '[NO TEXT] ' if not p['lines'] else ''}"
                      f"{(smap.title(p['page']) or ' / '.join(l['text'] for l in p['lines'][:2]))[:100]}\n" for p in smap.pages)
     atomic_write(os.path.join(a.work, 'titles.txt'), titles)
     print('BOOKMARKS (top level)')

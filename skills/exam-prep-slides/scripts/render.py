@@ -19,6 +19,7 @@ import os
 import re
 from collections import Counter
 
+from PIL import Image, ImageChops
 from reportlab.lib.colors import Color, HexColor, black
 from reportlab.lib.enums import TA_CENTER, TA_LEFT
 from reportlab.lib.styles import ParagraphStyle
@@ -122,7 +123,7 @@ BASE = dict(
     page=(720, 540), background=None, background_image=None, rects=[], images=[],
     tfont='Sans', tbold=False, titalic=False, tsize=32, tcolor='#000000', talign='c', ttop=34, tx=None,
     font='Sans', size=18, body='#000000', bullet='•', bcolor='#000000', bullet2='–', b2color='#000000',
-    content_top=95, margin_l=40, margin_r=40, accent='#1F3864', table=DEFAULT_TABLE, title_right=None, foot_top=None,
+    content_top=95, margin_l=40, margin_r=40, accent='#1F3864', table=DEFAULT_TABLE, title_right=None, foot_top=None, foot_zone=None,
 )
 TEMPLATES = {}
 
@@ -157,6 +158,7 @@ def sized(name, page_size):
                               margin_l=t['margin_l'] * sx, margin_r=t['margin_r'] * sx, size=t['size'] * k, tx=t['tx'] * sx if t['tx'] else None,
                               title_right=t['title_right'] * sx if t['title_right'] else None,
                               foot_top=t['foot_top'] * sy if t['foot_top'] else None,
+                              foot_zone=(t['foot_zone'][0] * sy, t['foot_zone'][1] * sy, t['foot_zone'][2] * sx) if t['foot_zone'] else None,
                               rects=[(x * sx, y * sy, w * sx, h * sy, c) for x, y, w, h, c in t['rects']],
                               images=[(p, x * sx, y * sy, w * sx, h * sy) for p, x, y, w, h in t['images']])
     return key
@@ -238,6 +240,32 @@ def _slide_picture(pdf_path, page_no, tmp):
     return path
 
 
+def _near(smap, p, reach=4):
+    """The slides around slide p, without it."""
+    return [smap.page(k) for k in range(p['page'] - reach, p['page'] + reach + 1) if 1 <= k <= smap.n and k != p['page']]
+
+
+def _repeats(smap, p, picture, tmp):
+    """True if a nearby slide has the same background picture. A full-slide picture found on one slide only is that slide's content
+    (an infographic, a photo, a scan), and text over it could not be read."""
+    small = lambda path: Image.open(path).convert('L').resize((64, 48))
+    mine, near = small(picture), _near(smap, p)
+    for q in near:
+        other = _slide_picture(smap.pdf, q['page'], tmp) if q['images'] else None
+        if other and sum(ImageChops.difference(mine, small(other)).histogram()[32:]) < 0.05 * 64 * 48:
+            return True
+    return not near
+
+
+def _ground_slide(smap, n, tmp):
+    """The slide whose background slide n's look takes: n, or the nearest content slide if n is covered by a picture of its own."""
+    def usable(q):
+        picture = _background(smap.pdf, q, tmp)[1]
+        return not picture or _repeats(smap, q, picture, tmp)
+    p = smap.page(n)
+    return p if usable(p) else _nearest_slide(smap, n, lambda q: q['kind'] == 'content' and usable(q))
+
+
 def _decor(pdf_path, p, tmp, background, near=()):
     """Bands and logos near the top and bottom edges, which slides of one look repeat. A band or small image counts only when a
     nearby slide (near) has one in the same place: a diagram drawn from small pieces can reach the edge bands too."""
@@ -270,7 +298,8 @@ def _table_style(smap, n):
     t = p['tables'][0]
     inside = [l for l in p['lines'] if l['top'] >= t['top'] - 1 and l['bottom'] <= t['bottom'] + 1]
     if inside:
-        style.update(font=inside[0]['font'], size=inside[0]['size'], color=inside[-1]['color'])
+        font = inside[0]['font']            # a table in a code face is program output: ours then take the body font
+        style.update(font=None if font.startswith('Mono') else font, size=inside[0]['size'], color=inside[-1]['color'])
     row_h = (t['bottom'] - t['top']) / max(1, t['rows'])
     for r in p['rects']:
         if r['fill'] and r['top'] >= t['top'] - 1 and r['bottom'] <= t['top'] + row_h + 1 and r['x1'] - r['x0'] > 10:
@@ -297,7 +326,6 @@ def _measured(smap, n, test):
 def _ink_right(png, w, h, top, size):
     """Where a logo baked into a background picture starts, level with the title: the leftmost run of inked columns in the right half
     of the title band (None if there is none)."""
-    from PIL import Image
     im = Image.open(png).convert('L')
     kx, ky = im.width / w, im.height / h
     band = im.crop((int(w * 0.5 * kx), int(max(0, top - size * 0.2) * ky), im.width, int(min(h, top + size * 1.2) * ky)))
@@ -310,21 +338,50 @@ def _ink_right(png, w, h, top, size):
     return None
 
 
+RULE = 0.02          # a bottom band at most this share of the page high is a rule: the deck's footer sits in the strip below it
+FOOT_ZONE = 12       # points: the least height of that strip
+
+
+def _foot_zone(top, bottom, right, w):
+    """(top, bottom, right) of the strip under a bottom rule where footer lines go, or None when it is too low, or a logo or
+    other content starts in its left 40%."""
+    return (top, bottom, right) if bottom - top >= FOOT_ZONE and right >= 0.4 * w else None
+
+
 def _ink_bottom(png, w, h):
-    """Where a band baked into the bottom of a background picture starts: the topmost row in the lowest 15% of the page that is
-    coloured or dark across more than 40% of its width (None if there is none)."""
-    from PIL import Image
+    """(top, zone) of a band baked into the bottom of a background picture. top: the topmost row in the lowest 15% of the page
+    that is coloured or dark across more than 40% of its width (None if there is none). zone: when that band is a rule (at most
+    RULE of the page high), the free strip under it, down to the next such row or the page's edge and right as far as the first
+    ink (a logo): (top, bottom, right) in points, or None."""
     im = Image.open(png).convert('RGB')
-    ky = im.height / h
-    y0 = int(im.height * 0.85)
+    kx, ky = im.width / w, im.height / h
     px = im.load()
     step = max(1, im.width // 400)
     cols = range(0, im.width, step)
-    for y in range(y0, im.height):
-        inked = sum(1 for x in cols if min(px[x, y]) < 180 or max(px[x, y]) - min(px[x, y]) > 80)
-        if inked > 0.4 * len(cols):
-            return y / ky
-    return None
+    inked = lambda x, y: min(px[x, y]) < 180 or max(px[x, y]) - min(px[x, y]) > 80
+    wide = lambda y: sum(1 for x in cols if inked(x, y)) > 0.4 * len(cols)
+    top = next((y for y in range(int(im.height * 0.85), im.height) if wide(y)), None)
+    if top is None:
+        return None, None
+    end = next((y for y in range(top, im.height) if not wide(y)), im.height)
+    if (end - top) / ky > RULE * h:
+        return top / ky, None
+    stop = next((y for y in range(end, im.height) if wide(y)), im.height)
+    rows = range(end + 1, stop - 1)
+    right = next((x for x in cols if any(inked(x, y) for y in rows)), im.width)
+    return top / ky, _foot_zone((end + 1) / ky, (stop - 1) / ky, right / kx, w)
+
+
+def _rule_zone(rects, images, w, h):
+    """The free strip under the lowest rule among the bands copied from the deck (as _ink_bottom's zone), or None."""
+    rules = [(top, top + rh) for x, top, rw, rh, _ in rects if top > h * 0.85 and rh <= RULE * h and rw > 0.4 * w]
+    if not rules:
+        return None
+    _, below = max(rules)
+    boxes = [(x, top, bw, bh) for x, top, bw, bh, _ in rects] + [(x, top, bw, bh) for _, x, top, bw, bh in images]
+    stop = min([top for x, top, bw, bh in boxes if top >= below and bw > 0.4 * w] + [h])
+    right = min([x for x, top, bw, bh in boxes if top < stop and top + bh > below and bw <= 0.4 * w] + [w])
+    return _foot_zone(below, stop, right, w)
 
 
 _USUAL = {}
@@ -388,10 +445,10 @@ def from_map(smap, n, tmp):
         if src:
             b = next(b for b in src['bullets'] if b['level'] == level)
             look.update({char: b['char'], colour: b['color'] or look.get('body', '#000000')})
-    bg, bg_img = _background(smap.pdf, p, tmp)
-    dsrc = p if p['source'] == 'text' else _measured(smap, n, lambda q: True)          # a picture slide has no drawn bands
-    near = [smap.page(k) for k in range(dsrc['page'] - 4, dsrc['page'] + 5) if 1 <= k <= smap.n and k != dsrc['page']]
-    rects, images = _decor(smap.pdf, dsrc, tmp, bg, near)
+    ground = _ground_slide(smap, n, tmp)
+    bg, bg_img = _background(smap.pdf, ground, tmp) if ground else (None, None)
+    dsrc = ground if ground and ground['source'] == 'text' else _measured(smap, n, lambda q: True)          # a picture slide has no drawn bands
+    rects, images = _decor(smap.pdf, dsrc, tmp, bg, _near(smap, dsrc))
     accent = look.get('tcolor', '#1F3864')
     if accent in ('#000000', '#FFFFFF') and rects:
         accent = rects[0][4]
@@ -399,7 +456,9 @@ def from_map(smap, n, tmp):
     if bg_img and 'ttop' in look:
         look['title_right'] = _ink_right(bg_img, p['w'], p['h'], look['ttop'], look['tsize'])
     if bg_img:
-        look['foot_top'] = _ink_bottom(bg_img, p['w'], p['h'])
+        look['foot_top'], look['foot_zone'] = _ink_bottom(bg_img, p['w'], p['h'])
+    else:
+        look['foot_zone'] = _rule_zone(rects, images, p['w'], p['h'])
     return register_template(name, **look)
 
 
@@ -482,14 +541,22 @@ class Slide(Surface):
         tx = (left + right) / 2 - tw / 2 if t['talign'] == 'c' else (right - tw if t['talign'] == 'r' else left)
         self.write(tx, base, self.title, font, size, t['tcolor'])
 
-        # footer lines (sources), bottom-up, just above any bottom band copied from the deck; the footnote above them
+        # footer lines (sources), bottom-up: in the strip under the deck's bottom rule when they fit there (where the deck prints
+        # its own footer), else just above any bottom band copied from the deck; the footnote above the band
         bottom = [top for _, top, _, _, _ in t['rects'] if top > H * 0.85] + [top for _, _, top, _, _ in t['images'] if top > H * 0.85]
         bottom += [t['foot_top']] if t['foot_top'] else []
         y = (H - min(bottom) + 3) if bottom else 8 * k
         fs, room, ink = FOOTER_SIZE * k, W - 60 * k, readable(FOOTER_INK, self.ground, 4.5)
-        for line in reversed(self.footer):
-            self.write(30 * k, y, clip(line, 'Sans', fs, room), 'Sans', fs, ink)
-            y += fs * 1.3
+        zone, lead = t['foot_zone'], fs * 1.3
+        if zone and self.footer and len(self.footer) * lead <= zone[1] - zone[0] - 2 * k:
+            block = (len(self.footer) - 1) * lead + fs                       # cap height of the top line to descenders of the last
+            low = H - (zone[0] + zone[1]) / 2 - block / 2 + 0.25 * fs
+            for i, line in enumerate(reversed(self.footer)):
+                self.write(30 * k, low + i * lead, clip(line, 'Sans', fs, zone[2] - 38 * k), 'Sans', fs, ink)
+        else:
+            for line in reversed(self.footer):
+                self.write(30 * k, y, clip(line, 'Sans', fs, room), 'Sans', fs, ink)
+                y += lead
         if self.footnote:
             y += 2 * k
             self.write(30 * k, y, clip(self.footnote, 'Sans-I', fs, room), 'Sans-I', fs, ink)
@@ -543,14 +610,14 @@ def marker(text):
 class Text(El):
     """A paragraph. size=None uses the deck's body size. bullet=True draws the deck's bullet of level lvl (0 or 1), unless the text
     starts with its own list marker ('(a)', 'ii.', '3)'): the marker then stands in the bullet's place and wrapped lines hang under
-    the text after it, so an option is never marked twice. ai=True marks a line completed by AI (it ends with a superscript *)."""
+    the text after it, so an option is never marked twice. ai=True marks a line completed by AI (it ends with *, which the font already draws raised)."""
 
     HANG = 20               # indent of a bullet's text
 
     def __init__(self, text, size=None, bold=False, italic=False, color=None, bullet=False, lvl=0, indent=0, after=4, align='l', ai=False):
         if not isinstance(text, str):
             raise UserError(f'a text element needs a string, got {text!r:.80}')
-        self.text = text + ('<super>*</super>' if ai else '')
+        self.text = text + ('*' if ai else '')
         self.size, self.bold, self.italic, self.color, self.bullet, self.lvl = size, bold, italic, color, bullet, lvl
         self.indent, self.after, self.align, self.ai = indent, after, align, ai
         self.marker = marker(text) if bullet else ''
@@ -680,12 +747,14 @@ class Table(El):
     """A grid copied cell for cell from the source (blank cells stay blank).
       rows      list of rows (str, number or None)          header   number of header rows (shaded, bold, repeated on a new slide)
       spans     {(row, col): (n_rows, n_cols)} merged cells  fills    {(row, col): '#hex'}; (row, -1) shades the whole row
-      colw      column widths (logical points)               boldrows rows in bold; firstcol_bold bold first column
+      colw      column widths (points, not ratios)           boldrows rows in bold; firstcol_bold bold first column
       title     caption above the table                      a cell starting with ! is drawn in red (a key value or a slip)
-    Font and colours follow the deck's own tables."""
+    A table wider than the slide is set a little smaller; if that is not enough, its long cells wrap. Font and colours follow the deck's own tables."""
     AFTER = 14          # space below the grid: a following line of formulas rises above its text
+    PAD = 6             # space left and right of a cell's text
+    SMALLER = 0.8       # how far the text may shrink to keep every cell on one line; past that, cells wrap at full size
 
-    def __init__(self, rows, size=14, header=1, spans=None, fills=None, colw=None, boldrows=(), firstcol_bold=False, title=None, align='c', maxw=None, rowh=None):
+    def __init__(self, rows, size=14, header=1, spans=None, fills=None, colw=None, boldrows=(), firstcol_bold=False, title=None, align='c'):
         if not (isinstance(rows, (list, tuple)) and rows and all(isinstance(r, (list, tuple)) and r for r in rows)):
             raise UserError(f'Table: rows must be a non-empty list of non-empty rows (lists of cells), got {rows!r:.80}')
         self.rows = [['' if v is None else str(v) for v in r] for r in rows]
@@ -702,13 +771,15 @@ class Table(El):
                 raise UserError(f'Table: fills[{(r, c)}] is outside the {n} x {width} grid')
         if colw is not None and len(colw) != width:
             raise UserError(f'Table: colw gives {len(colw)} widths for {width} columns')
+        if colw is not None and min(colw) < 2 * self.PAD:
+            raise UserError(f'Table: colw is in points (a slide is about 720 wide), not ratios, got {colw!r}')
         if not (isinstance(header, int) and 0 <= header <= n):
             raise UserError(f'Table: header must be the number of header rows (0-{n}), got {header!r}')
         self.size, self.header, self.spans, self.fills, self.colw = size, header, dict(spans or {}), dict(fills or {}), colw
-        self.boldrows, self.fcb, self.title, self.align, self.maxw, self.rowh = set(boldrows), firstcol_bold, title, align, maxw, rowh
+        self.boldrows, self.fcb, self.title, self.align = set(boldrows), firstcol_bold, title, align
 
     def _copy(self, rows, fills, boldrows, spans, title):
-        return Table(rows, self.size, self.header, spans, fills, self.colw, boldrows, self.fcb, title, self.align, self.maxw, self.rowh)
+        return Table(rows, self.size, self.header, spans, fills, self.colw, boldrows, self.fcb, title, self.align)
 
     def _covered(self):
         out = set()
@@ -719,33 +790,81 @@ class Table(El):
     def _font(self, s, bold):
         return ts.styled(s.t['table']['font'] or s.font, bold)
 
-    def _layout(self, s, w):
+    def _cell_font(self, s, r, i):
+        return self._font(s, r < self.header or r in self.boldrows or (self.fcb and i == 0))
+
+    def _styled(self, s, v):
+        """(text, colour) of a cell."""
+        return (v[1:], '#C00000') if v.startswith('!') else (v, s.t['table']['color'])
+
+    def _columns(self, s, w):
         """(font size, column widths) for the available width."""
+        font = self._font(s, True)
+
+        def widths(size, measure):
+            ws = [24.0] * len(self.rows[0])
+            for r, row in enumerate(self.rows):
+                for i, v in enumerate(row):
+                    if self.spans.get((r, i), (1, 1))[1] == 1:
+                        ws[i] = max(ws[i], measure(v.lstrip('!'), font, size) + 2 * self.PAD)
+            return ws
+
         if self.colw:
-            return self.size, list(self.colw)
-        ws, font = [24.0] * len(self.rows[0]), self._font(s, True)
-        for r, row in enumerate(self.rows):
-            for i, v in enumerate(row):
-                if self.spans.get((r, i), (1, 1))[1] == 1:
-                    ws[i] = max(ws[i], ts.width(v.lstrip('!'), font, self.size) + 12)
-        limit = self.maxw or w
-        if sum(ws) <= limit:
-            return self.size, ws
-        k = limit / sum(ws)
-        return max(8, self.size * k), [x * k for x in ws]
+            ws = [max(given, word) for given, word in zip(self.colw, widths(self.size, ts.longest_word))]
+            if sum(ws) <= w:
+                return self.size, ws
+        full = widths(self.size, ts.width)
+        k = w / sum(full)
+        if k >= 1:
+            return self.size, full
+        if k >= self.SMALLER:
+            return self.size * k, [x * k for x in full]
+        size, words = self.size, widths(self.size, ts.longest_word)
+        if sum(words) >= w:                     # not even the words fit side by side
+            k = w / sum(words)
+            return max(8, size * k), [x * k for x in words]
+        low, high = 0.0, float(w)               # the widest limit for the long columns at which the table fits; short ones keep their width
+        for _ in range(30):
+            cap = (low + high) / 2
+            low, high = (cap, high) if sum(min(f, max(m, cap)) for f, m in zip(full, words)) <= w else (low, cap)
+        return size, [min(f, max(m, low)) for f, m in zip(full, words)]
 
-    def _cap(self, s, w):
+    def _cell(self, s, r, i, size, width, ground):
+        """(paragraph or None, height) of a cell's text: None if it fits on one line."""
+        v = self.rows[r][i]
+        (text, ink), font = self._styled(s, v), self._cell_font(s, r, i)
+        if ts.width(text, font, size) <= width - 2 * self.PAD * self.SMALLER + 0.5:
+            return None, max(size * 1.55, ts.rise(text, size) + ts.depth(text, size) + size * 0.6)
+        p = P(text, font, size, readable(ink, ground), TA_CENTER if r < self.header else TA_LEFT)
+        return p, p.wrap(width - 2 * self.PAD, 10000)[1] + size * 0.6
+
+    def _layout(self, s, w):
+        """(font size, column widths, row heights) for the available width."""
+        size, ws = self._columns(s, w)
+        hs, covered = [size * 1.55] * len(self.rows), self._covered()
+        cells = [(r, i) for r, row in enumerate(self.rows) for i, v in enumerate(row) if v and (r, i) not in covered]
+        for r, i in sorted(cells, key=lambda at: self.spans.get(at, (1, 1))[0]):      # a cell over several rows takes what they already have
+            nr, nc = self.spans.get((r, i), (1, 1))
+            need = self._cell(s, r, i, size, sum(ws[i:i + nc]), s.ground)[1]
+            hs[r + nr - 1] += max(0, need - sum(hs[r:r + nr]))
+        return size, ws, hs
+
+    def _cap(self, size):
         """Room for the caption: its line, and a gap clear of its descenders above the grid."""
-        return self._layout(s, w)[0] + 11 if self.title else 0
-
-    def _rh(self, s, w):
-        return self.rowh or self._layout(s, w)[0] * 1.55
+        return size + 11 if self.title else 0
 
     def height(self, s, w):
-        return len(self.rows) * self._rh(s, w) + self.AFTER + self._cap(s, w)
+        size, _, hs = self._layout(s, w)
+        return sum(hs) + self.AFTER + self._cap(size)
 
     def split(self, s, w, room):
-        n = int((room - self.AFTER - self._cap(s, w)) / self._rh(s, w))
+        size, _, hs = self._layout(s, w)
+        left, n = room - self.AFTER - self._cap(size), 0
+        while n < len(hs) and hs[n] <= left:
+            left -= hs[n]
+            n += 1
+        if n == len(hs) - 1 and n > self.header + 2:        # never one row alone on the next slide
+            n -= 1
         while n > self.header + 1 and any(r < n < r + nr for (r, _), (nr, _) in self.spans.items()):
             n -= 1
         if n <= self.header + 1 or n >= len(self.rows):
@@ -762,19 +881,21 @@ class Table(El):
 
     def draw(self, s, x, y, w):
         c, style = s.c, s.t['table']
-        fs, ws = self._layout(s, w)
-        rh = self._rh(s, w)
+        fs, ws, hs = self._layout(s, w)
         x0 = x + (w - sum(ws)) / 2 if self.align == 'c' else x
         if self.title:
             s.caption(x0, y - fs - 1, self.title, fs + 1)
-            y -= self._cap(s, w)
+            y -= self._cap(fs)
         covered, lefts = self._covered(), [x0 + sum(ws[:i]) for i in range(len(ws))]
+        tops = [y - sum(hs[:r]) for r in range(len(hs))]
+        wraps = {i for r, row in enumerate(self.rows) for i, v in enumerate(row)            # these columns are aligned left throughout
+                 if r >= self.header and v and (r, i) not in covered and self._cell(s, r, i, fs, sum(ws[i:i + self.spans.get((r, i), (1, 1))[1]]), s.ground)[0]}
         for r, row in enumerate(self.rows):
             for i, v in enumerate(row):
                 if (r, i) in covered:
                     continue
                 nr, nc = self.spans.get((r, i), (1, 1))
-                cw, ch, cx, top = sum(ws[i:i + nc]), rh * nr, lefts[i], y - r * rh
+                cw, ch, cx, top = sum(ws[i:i + nc]), sum(hs[r:r + nr]), lefts[i], tops[r]
                 fill = self.fills.get((r, i)) or self.fills.get((r, -1)) or (style['header_fill'] if r < self.header else None)
                 ground = fill or s.ground
                 if fill:
@@ -785,10 +906,13 @@ class Table(El):
                 c.rect(cx, top - ch, cw, ch, stroke=1, fill=0)
                 if not v:
                     continue
-                font = self._font(s, r < self.header or r in self.boldrows or (self.fcb and i == 0))
-                text, ink = (v[1:], '#C00000') if v.startswith('!') else (v, style['color'])
-                size = fit(text, font, fs, cw - 4)
-                s.write(cx + cw / 2, top - ch / 2 - size * 0.35, text, font, size, readable(ink, ground), 'c')
+                para, text_h = self._cell(s, r, i, fs, cw, ground)
+                if para:
+                    para.drawOn(c, cx + self.PAD, top - ch / 2 - text_h / 2 + fs * 0.3)
+                else:
+                    text, ink = self._styled(s, v)
+                    left = i in wraps and r >= self.header
+                    s.write(cx + (self.PAD if left else cw / 2), top - ch / 2 - fs * 0.35, text, self._cell_font(s, r, i), fs, readable(ink, ground), 'l' if left else 'c')
         return self.height(s, w)
 
 
@@ -1305,6 +1429,12 @@ SHRINK = 0.75         # an element that cannot split and misses the room left by
 LEAD_IN = 80          # points: short paragraphs between a heading and a figure belong with both
 
 
+def _scales(queue, i=0):
+    """Whether element i may be scaled into the room left on a slide that already holds something. A line of text with more to come
+    goes to the next slide instead: scaled, it would stand out among its neighbours (one option of a list smaller than the others)."""
+    return not isinstance(queue[i], Text) or i + 1 == len(queue) or isinstance(queue[i + 1], Break)
+
+
 def _keeps(s, w, queue):
     """Whether the heading queue[0] may stay at the foot of this slide: what it heads must start here too. It heads the next
     element, or – when short paragraphs lead in to a figure, table or code – those paragraphs and that element together."""
@@ -1318,7 +1448,8 @@ def _keeps(s, w, queue):
     if i >= len(queue) or isinstance(queue[i], Break):
         return True
     nxt, room = queue[i], s.room() - h - lead
-    return nxt.height(s, w) * SHRINK <= room + 0.5 or nxt.split(s, w, room) is not None      # flow() scales a near fit into the room
+    share = SHRINK if _scales(queue, i) else 1            # flow() scales a near fit into the room
+    return nxt.height(s, w) * share <= room + 0.5 or nxt.split(s, w, room) is not None
 
 
 def flow(c, tpl, title, elements, footer=(), footnote=None):
@@ -1348,7 +1479,7 @@ def flow(c, tpl, title, elements, footer=(), footnote=None):
             if parts:
                 s.y -= parts[0].draw(s, s.x0, s.y, w)
                 queue[0] = parts[1]
-            elif placed == 0 or s.room() / h >= SHRINK:   # alone on its slide, or only a little too tall: scaled down to fit here
+            elif placed == 0 or _scales(queue) and s.room() / h >= SHRINK:   # alone on its slide, or only a little too tall: scaled down to fit here
                 k = s.room() / h
                 c.saveState()
                 c.translate(s.x0, s.y)

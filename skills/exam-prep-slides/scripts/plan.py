@@ -333,7 +333,7 @@ def N(text):
 
 
 def AI(text, size=None, **k):
-    """A line completed by AI; it ends with a superscript *."""
+    """A line completed by AI; it ends with *."""
     return Text(text, size=size, ai=True, **k)
 
 
