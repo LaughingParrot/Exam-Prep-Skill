@@ -131,6 +131,8 @@ class Slide(Surface):
 # ---------------------------------------------------------------------------------------------------- page flow
 
 SHRINK = 0.75         # an element that cannot split and misses the room left by at most this share is scaled into it
+LEGIBLE = 0.6         # content scaled below this share of its size is hard to read: build.py warns (SHRUNK)
+SHRUNK = []           # [(slide title, scale)] of everything flow() had to scale below LEGIBLE
 LEAD_IN = 80          # points: short paragraphs between a heading and a figure belong with both
 
 
@@ -172,8 +174,9 @@ def flow(c, tpl, title, elements, footer=(), footnote=None):
       title     every slide's title; those after the first add ' (contd.)'
       elements  a list of elements.El, drawn from the top down
       footer    source lines at the bottom of every slide    footnote  one line above them, or None
-    An element that does not fit is split, or moved to the next slide; one that cannot split is scaled down when it misses the room by little
-    (SHRINK) or is taller than a whole slide."""
+    An element that does not fit is split, or moved to the next slide. One that misses the room by little (SHRINK) and cannot split is scaled
+    down. One much taller than a whole slide is cut (El.cut); what cannot be cut either is scaled, and listed in SHRUNK when that makes
+    it hard to read."""
     pages, queue, first = 0, list(elements), True
     while queue or first:
         s = Slide(c, tpl, title + ('' if first else ' (contd.)'), footer, footnote)
@@ -195,10 +198,14 @@ def flow(c, tpl, title, elements, footer=(), footnote=None):
                 placed += 1
                 continue
             parts = e.split(s, w, s.room())
+            if not parts and not placed and s.room() / h < SHRINK:
+                parts = e.cut(s, w, s.room())
             if parts:
                 s.y -= parts[0].draw(s, s.x0, s.y, w)
                 queue[0] = parts[1]
             elif placed == 0 or (_scales(queue) and s.room() / h >= SHRINK):   # alone on its slide, or only a little too tall
+                if s.room() / h < LEGIBLE:
+                    SHRUNK.append((title, s.room() / h))
                 _draw_scaled(s, e, w, s.room() / h)
                 queue.pop(0)
             break

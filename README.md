@@ -141,9 +141,9 @@ Include every recent source you have: recency decides the weights.
 - **Scan pages upright and readable.** For handwriting, a clear, well-lit scan at normal size is enough. Claude reads it at a higher resolution when needed.
 
 ### Choose your sources
-- **Give every recent paper you have.** The newest year counts ×3, the year before ×2, and older years ×1. Missing recent papers skew the weightage most.
+- **Give every recent paper you have.** The newest year counts ×3, the year before it ×2, and anything older ×1. Missing recent papers skew the weightage most.
 - **Include the answer keys.** A question with an official answer is transcribed. One without is solved by Claude, marked with \*.
-- **Make the date findable.** A document's own printed date decides its weight. If a paper shows no date, say which year it is from. Otherwise it is treated as recent (×3), and Claude flags the assumption.
+- **Make the date findable.** A document's own printed date decides its weight. If a paper shows no date, say which year it is from. Otherwise it counts only ×1 and comes after the dated ones, and Claude asks about it.
 - **Say what isn't from this course.** Books and other courses' material count ×1. If a sheet comes from a different course or instructor, say so.
 - **Send whole documents, not single pages,** where possible. Question numbering that starts at Q7, or marks that don't reach the stated total, are flagged as a possibly missing page.
 
@@ -218,16 +218,18 @@ These come from [`SKILL.md`](skills/exam-prep-slides/SKILL.md).
   |---|---|
   | Made for this course, newest year | ×3 |
   | Made for this course, the year before | ×2 |
-  | Made for this course, older years | ×1 |
-  | Made for this course, undated | ×3 |
+  | Made for this course, older | ×1 |
+  | Undated, or an exercise on the slides | ×1 |
   | Not made for this course (a book, another course) | ×1 |
+
+  Within one year, the month and day decide which source is newer.
 
 - **Missing marks are never invented.** A question with no stated marks is judged *small*, *mid* or *big*. Its marks then come from the marks the other sources state.
 
 **Content**
 - **Everything is retyped and redrawn, never pasted as a scan.** Tables, diagrams, timelines and step-by-step working are redrawn in the deck's style.
 - **Each question keeps its source's structure:** the same wording, labels, sub-parts, options, data, table layout and diagram.
-- **Every formula is LaTeX** (`$...$`), typeset without a TeX install.
+- **Every formula is LaTeX** (`$...$`), typeset without a TeX install. In the PDF you can search for and copy its LaTeX.
 - **Official answers are never changed.** A slip in the key gets a small ▸ note beside it. Lines Claude adds and questions Claude solves are marked with a small **\*** and a footnote.
 - **A note goes on a slide only when it fails the gap test:** a student reading that slide alone could not follow a step that a question needs. Free space is never a reason. A note that doesn't fit becomes an IDEA slide.
 - **Inserted slides look like their neighbours:** background, bands, logos, title, body, bullets and table style.
@@ -292,6 +294,8 @@ skills/exam-prep-slides/          the skill: this folder is what gets zipped and
     ├── looks.py                  slide looks, measured from the deck or registered by hand
     ├── elements.py               text, notes, tables, code, columns
     ├── diagram.py                boxes and arrows, laid out by themselves or by hand
+    ├── dates.py                  dates as documents print them
+    ├── pages.py                  rotated, cropped and offset pages; the text of every page
     ├── slide.py                  one inserted slide, and the flow of elements over slides
     ├── notes.py                  places a note without covering anything
     ├── slidemap.py               the slide map: one careful read of every slide

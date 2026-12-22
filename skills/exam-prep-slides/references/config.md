@@ -33,7 +33,7 @@ source(id, file, kind, *, name=None, title=None, date=None, key=None, for_course
 | `file` | The document that holds the questions. |
 | `kind` | `'exam'` (past exam, quiz, test), `'practice'` (practice or sample questions from the instructor), `'tutorial'` (tutorial or problem sheet), `'assignment'`, `'book'` (pages of a textbook), `'slides'` (the deck itself, for the exercises it sets: `file` is SLIDES), or `'other'`. |
 | `name` | What the slides show for the source: in labels, footers and the solve-set table. It defaults to the file name without its extension. Give a short name (at most 32 characters, unique) when the file name is meaningless or shared, such as several tutorials in one PDF (`'Tutorial 3'`). |
-| `title`, `date` | Exactly as the document prints them, or omitted. The footer shows only what is given here. A date must contain its 4-digit year, and that year decides the order and the weight. |
+| `title`, `date` | Exactly as the document prints them, or omitted. The footer shows only what is given here. A date must contain its 4-digit year. The whole date decides the order, the year the weight. Exception: when day and month cannot be told apart (`6/10/2026`) and no other date of the course shows which comes first, the check asks for the month as a word (`6 Oct 2026`). |
 | `key` | The answer file when it is separate. Omit it when the answers are in `file` itself, as in a book's worked examples or a sheet with solutions. |
 | `for_course` | Whether the document was made for this course. Default: `False` for `'book'`, `True` otherwise. Set it to `False` for another course's material. |
 | `weight` | Overrides the recency weight (SKILL.md R5). Give the reason in the final reply. |
@@ -47,7 +47,7 @@ source('ps4', 'scan_0042.pdf', 'tutorial', title='Problem Set 4', unsure='file n
 source('text_ch7', 'textbook_ch7.pdf', 'book', title='Chapter 7 Exercises')       # answers on its own later pages
 for n, page in [(1, 1), (2, 3), (3, 6)]:                                           # one PDF, several sheets
     source(f'tut{n}', 'tutorials.pdf', 'tutorial', name=f'Tutorial {n}', title=f'Tutorial {n}')
-source('deck', SLIDES, 'slides', name='Slides', weight=1)                          # exercises set on the slides
+source('deck', SLIDES, 'slides', name='Slides')                                    # exercises set on the slides
 ```
 
 ## Topics
@@ -125,8 +125,9 @@ retag(90, 98, 'SKIP')         # correct computed tags: 'KEY', 'SKIM' or 'SKIP'
 - **Solve-set head:** in how many exam papers and other sources the topic was asked, the marks the sources state and their share of all stated marks, and the latest source; then a table with one row per question (Asked in | Times | Marks | Answer), where Times counts the sources that asked it.
 - **Order:** sources (exams first, newest first), places within each question, and question ids `Q001`, `Q002`, … in topic order.
 - **Weights,** with the reason for each.
+- **Chapters:** when the first one starts after slide 1, the slides before it are listed as a chapter of their own (`Slides 1-3`), so every slide is counted.
 - **Marks scale:** each size takes the median of a tertile of the stated marks; with no stated marks at all, the defaults 2 / 5 / 10.
 - **Tags:**
-  - **KEY:** a slide that a question worth more than 2 marks needs, or that carries a note.
+  - **KEY:** a slide that a question worth more than 2 marks needs, or that carries a note. The anchor of a topic the slides do not teach is not one of them: its solve set only follows it.
   - **SKIM:** a slide only small questions need; an unneeded content or summary slide in a chapter that has questions.
   - **SKIP:** an admin, agenda or divider slide (a lecture cover, a section title), or any slide of a chapter that no question needs.

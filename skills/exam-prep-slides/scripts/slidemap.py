@@ -14,6 +14,7 @@ from collections import Counter
 import pdfplumber
 from pypdf import PdfReader
 
+import pages as page_geometry
 from base import UserError, file_hash, load_json, pdf_pages, save_json
 from reading import EDGE_ZONE, LEAD_UNREADABLE, UNREADABLE, area, check_readings, has_figure, is_blank, symbol_decoded, word_gap, words
 from typeset import family_of, style_of
@@ -237,8 +238,10 @@ class SlideMap:
 
     pages[i] is the record of slide i+1: text lines (position, font, size, colour), title, running header and footer, slide number,
     key terms, kind (content, divider, agenda, summary, admin), body style, bullets, images, filled shapes, tables, and
-    source = 'text' (read from the PDF) or 'model' (from slide_reads.json). outline = the top-level bookmarks [(title, page)]."""
-    VERSION = 11
+    source = 'text' (read from the PDF) or 'model' (from slide_reads.json). outline = the top-level bookmarks [(title, page)].
+    pdf = the file to measure and render slides from: the deck, or its upright copy (pages.upright); positions are those of the
+    slide as it is shown."""
+    VERSION = 12
 
     def __init__(self, pdf, digest, outline, pages, median_title_size):
         """Use SlideMap.open(), or from_pdf() for the text layer alone. pages = the records of read_slide; outline = [(title, page)]."""
@@ -248,8 +251,10 @@ class SlideMap:
         self._df = None
 
     @classmethod
-    def from_pdf(cls, pdf_path):
-        """Read the bookmarks and the text layer of every slide of a PDF, without the cache and without the readings."""
+    def from_pdf(cls, pdf_path, shown=None):
+        """Read the bookmarks and the text layer of every slide of a PDF, without the cache and without the readings.
+        shown = the same deck with every page upright (pages.upright), when that is another file."""
+        shown = shown or pdf_path
         reader = PdfReader(pdf_path)
         outline = []
         for b in reader.outline:
@@ -259,14 +264,14 @@ class SlideMap:
                 except Exception:                        # a bookmark with a broken destination
                     outline.append((b.title, 0))
         try:
-            with pdfplumber.open(pdf_path) as doc:
+            with pdfplumber.open(shown) as doc:
                 pages = [read_slide(page, i) for i, page in enumerate(doc.pages, 1)]
         except Exception as e:
             raise UserError(f'slides {pdf_path}: the PDF cannot be read page by page ({type(e).__name__}: {e}): ask for a fresh export') from None
         sizes = sorted(p['title']['size'] for p in pages if p['title'] and p['title']['size'])
         median = sizes[len(sizes) // 2] if sizes else 0
         cls._dividers(pages, median)
-        return cls(os.path.abspath(pdf_path), file_hash(pdf_path), outline, pages, median)
+        return cls(os.path.abspath(shown), file_hash(pdf_path), outline, pages, median)
 
     @staticmethod
     def _dividers(pages, median):
@@ -308,12 +313,16 @@ class SlideMap:
         pdf_pages(pdf_path, 'slides')
         cache = os.path.join(work_dir, '_slide_map.json')
         smap, digest = None, file_hash(pdf_path)
+        try:
+            shown = page_geometry.upright(pdf_path, work_dir, digest)
+        except Exception as e:
+            raise UserError(f'slides {pdf_path}: a page cannot be read ({type(e).__name__}: {e}): ask for a fresh export') from None
         if os.path.exists(cache):
             d = load_json(cache, 'slide map cache')
             if d.get('version') == cls.VERSION and d.get('hash') == digest:
-                smap = cls(os.path.abspath(pdf_path), digest, [tuple(o) for o in d['outline']], d['pages'], d['median_title_size'])
+                smap = cls(os.path.abspath(shown), digest, [tuple(o) for o in d['outline']], d['pages'], d['median_title_size'])
         if smap is None:
-            smap = cls.from_pdf(pdf_path)
+            smap = cls.from_pdf(pdf_path, shown)
             save_json(cache, dict(version=cls.VERSION, hash=digest, n=smap.n, outline=smap.outline, median_title_size=smap.median_title_size, pages=smap.pages), indent=0)
         reads = os.path.join(work_dir, 'slide_reads.json')
         if os.path.exists(reads):

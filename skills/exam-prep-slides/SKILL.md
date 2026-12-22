@@ -68,9 +68,11 @@ Only `scan.py` and `build.py` are run; the other scripts are modules they use, a
   - The question slides show the wording of the newest place. The small footer lists every place, newest source first, and where the answer is.
   - Every place counts toward the weightage.
 - **R5. Weight and order by recency.**
-  - Order: exams first, then everything else; within each group, newest year first.
+  - Order: exams first, then everything else; within each group, newest date first (year, month, day). In one year, a source without a month comes after the others.
   - Weights, by default:
-    - Material made for this course: ×3 for its newest year, ×2 for the year before, ×1 for older years, and ×3 when undated (it counts as recent).
+    - Material made for this course: ×3 for its newest year, ×2 for one year before that, ×1 for anything older. The gap in years counts, not the rank: a 2017 paper beside 2026 papers is ×1.
+    - Undated material: ×1. `build.py --check` names it: ask the person when it is from.
+    - Exercises set on the slides: ×1.
     - Material not made for this course (a book, another course): ×1.
   - Set `weight=` only for a reason the dates do not show, and say why in the final reply.
 
@@ -157,6 +159,7 @@ Keep a task list; this is long work. Every command ends with `STATUS: CLEAN` or 
 - An answer whose working stops early: complete it with `AI(...)` lines (`by='key+ai'`).
 - A paper that offers a choice ("answer any four") states a total smaller than the sum of its marks. Then `total=` and the marks-total warning disagree: give the reason in the final reply.
 - If the build warns `glyphs` (no font on the machine can draw a character), write the character in LaTeX or use another one.
+- If the build warns `shrunk`, something is taller than a slide and cannot be cut (a big diagram, a row of merged cells): divide it into smaller elements.
 - If the build warns `shaping`, Arabic, Hebrew, Indic or Thai text is drawn as separate letters, left to right. Write those words in transliteration, or tell the person which slides show them.
 - A deck whose bullets are drawn with a symbol font (Wingdings, Symbol, ZapfDingbats) extracts each bullet as an unreadable character, often as a line of its own. Unreadable characters at the start of a line count as bullets, not as garbled text, and a lone bullet is joined to the text beside it.
 - Greek letters and math signs typed in the Symbol font are decoded to Unicode. Wingdings arrows (such as `◊` for ⇒) are not: read such a line in the slide image before you quote it.

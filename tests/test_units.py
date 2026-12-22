@@ -7,6 +7,8 @@ import unittest
 from fixture import SCRIPTS, make_course, run
 
 sys.path.insert(0, SCRIPTS)
+import dates  # noqa: E402
+import elements  # noqa: E402
 from base import UserError, pages_text, range_text  # noqa: E402
 from elements import marker  # noqa: E402
 from looks import readable, register_template  # noqa: E402
@@ -84,6 +86,33 @@ class Suggestions(unittest.TestCase):
             with self.subTest('output on a console that is not UTF-8'):
                 got = run(tmp, 'scan.py', 'slides', 'deck.pdf', 'work', '--style', '2', PYTHONIOENCODING='ascii')
                 self.assertEqual(got.outcome, 'clean', got.output)
+
+
+class Dates(unittest.TestCase):
+    """Dates as printed, in several languages."""
+
+    def test_readings(self):
+        for text, expected in (('5 May 2026', (2026, 5, 5)), ('10/Oct/2023', (2023, 10, 10)), ('13.12.2025', (2025, 12, 13)), ('2024年11月', (2024, 11, 0)),
+                               ('mardi 5 mars 2024', (2024, 3, 5)), ('12 février 2025', (2025, 2, 12)), ('2026-03-05', (2026, 3, 5)), ('10/2023', (2023, 10, 0)),
+                               ('Session 2025-26', (2025, 0, 0)), ('2026', (2026, 0, 0))):
+            with self.subTest(text):
+                self.assertEqual(dates.readings(text), [expected])
+        self.assertEqual(dates.readings('no year'), [])
+
+    def test_day_or_month_first(self):
+        self.assertEqual(dates.settle({'a': '18/02/2026', 'b': '6/10/2026'})[0]['b'], (2026, 10, 6))
+        self.assertEqual(dates.settle({'a': '02/18/2026', 'b': '6/10/2026'})[0]['b'], (2026, 6, 10))
+        self.assertEqual(dates.settle({'b': '6/10/2026'}), ({'b': (2026, 0, 0)}, ['b']))
+
+
+class Cutting(unittest.TestCase):
+    """A text cut in two keeps its markup and its equations whole."""
+
+    def test_cut_text(self):
+        for text, room, expected in (('one <b>two three</b> four', 16, ('one <b>two</b>', '<b>three</b> four')), ('光合作用是植物的过程', 5, ('光合作用是', '植物的过程')),
+                                     ('a $x y$ b', 6, ('a', '$x y$ b')), ('word', 2, None)):
+            with self.subTest(text):
+                self.assertEqual(elements.cut_text(text, lambda t: len(t) <= room), expected)
 
 
 if __name__ == '__main__':

@@ -13,8 +13,9 @@ Each step reports every problem it finds together, each with its config.py line,
 
 Derived values (each kept with its reason, for the index workbook):
   Source.name    the short name the study copy shows: name= as given, else the file name without its extension
-  Source.weight  set in config.py; else 1 for material not made for this course (a book, another course); else, for material made
-                 for this course, 3 for its newest year, 2 for the year before, 1 for older years, and 3 when undated (counted as recent)
+  Source.when    (year, month, day) of its printed date (dates.settle); it orders the sources, newest first
+  Source.weight  set in config.py; else 1 for material not made for this course (a book, another course), for the exercises on the
+                 slides and for undated material; else 3 for the newest year, 2 for one year before it, 1 for anything older
   Place.used     the marks the source states, else the marks typical of the question's size (the marks scale, _marks)
   Plan.tags      KEY / SKIM / SKIP for every original slide (_tags), corrected by retag()
 """
@@ -29,6 +30,7 @@ from dataclasses import dataclass
 from statistics import median
 from typing import Optional
 
+import dates
 from base import UserError, chapter_of, natural, one_line, page_range, pdf_pages, shown_path
 from diagram import Diagram
 from elements import Break, Code, Columns, El, Gap, Note, Table, Text, walk
@@ -52,8 +54,8 @@ TAGS = {                            # tag -> (colour, meaning). Fixed: never res
     'SOLVE': ('#1565C0', 'Inserted question or solution page.'),
     'IDEA': ('#9575CD', 'Inserted idea slide – a step the slide before it leaves out.'),
 }
+UNDATED = 'made for this course, undated: its age is not known'
 SLIDE_TAGS = ('KEY', 'SKIM', 'SKIP')
-YEAR = re.compile(r'(?:19|20)\d\d')
 
 
 # ---------------------------------------------------------------------------------------------------- records
@@ -75,12 +77,12 @@ class Source:
     where: str
     basis: str = ''                  # derived: why the weight is what it is
     rank: int = 0                    # derived: position in the source order
+    when: tuple = (0, 0, 0)          # derived: (year, month, day), 0 for a part that is not known
 
     @property
     def year(self):
         """The year of the date, or None when undated."""
-        m = YEAR.search(self.date or '')
-        return int(m.group()) if m else None
+        return self.when[0] or None
 
     @property
     def answers(self):
@@ -228,7 +230,7 @@ def source(id, file, kind, *, name=None, title=None, date=None, key=None, for_co
       id          short handle used only in config.py       file    its PDF, relative to config.py
       kind        one of KINDS; 'slides' = the lecture deck itself, for the exercises it sets
       name        the short name the study copy shows, at most NAME_MAX characters; default: the file name without its extension
-      title date  exactly as printed, or left out; the date's 4-digit year decides order and weight
+      title date  exactly as printed, or left out; the date decides the order, its 4-digit year the weight
       key         the answer file when it is separate       for_course  made for this course? default: yes, except for a book
       weight      overrides the recency weight              total   the total marks it states
       unsure      a sentence on any doubt about it; shown in the index workbook"""
@@ -239,7 +241,7 @@ def source(id, file, kind, *, name=None, title=None, date=None, key=None, for_co
         _bad(w, f'source {id!r} is declared twice')
     if kind not in KINDS:
         _bad(w, f'source {id!r}: kind must be one of {KINDS}, got {kind!r}')
-    if date is not None and not YEAR.search(str(date)):
+    if date is not None and not dates.YEAR.search(str(date)):
         _bad(w, f'source {id!r}: date {date!r} has no 4-digit year; write the date as the document prints it, or leave it out')
     if weight is not None and not _number(weight):
         _bad(w, f'source {id!r}: weight must be a positive number')
@@ -450,6 +452,8 @@ class Plan:
         self.warnings = [f'source {s.id!r} ({s.where}) has no question' for s in self.sources.values() if not self.places_of(s.id)]
         self._order()
         self._weights()
+        self.warnings += [f'source {s.id!r} ({s.where}) has no date: it counts x{s.weight:g} and stands after the dated ones; ask the user when it is from, or set weight='
+                          for s in self.sources.values() if s.basis == UNDATED]
         self.scale = self._marks()
         self.chapters, self.tags, self.n = [], {}, 0
 
@@ -469,7 +473,7 @@ class Plan:
         if self.slides and not os.path.isfile(self.slides):
             out.append(f'{name}: SLIDES {self.slides} does not exist')
         lengths, unreadable = self._check_files()
-        out += unreadable + self._check_names() + self._check_deck_sources()
+        out += unreadable + self._check_names() + self._check_dates() + self._check_deck_sources()
         labels = {}                         # (source, label) -> the line of the question that already has this place
         for q in self.questions:
             out += self._check_question(q, lengths, labels)
@@ -575,12 +579,23 @@ class Plan:
             out.append(f'{name}: OUTPUT_PDF and OUTPUT_INDEX must be different files, and neither may be build.json')
         return out
 
+    def _check_dates(self):
+        """Set every source's date (Source.when). A problem: a date such as 6/10/2026 that no other date explains, where it decides
+        which of two sources of one year is newer."""
+        settled, unclear = dates.settle({s.id: s.date for s in self.sources.values()})
+        for s in self.sources.values():
+            s.when = settled.get(s.id, (0, 0, 0))
+        rivals = Counter((s.kind == 'exam', s.year) for s in self.sources.values())
+        return [f"{s.where}: source {s.id!r}: {s.date!r} can be read day first or month first, and the order of the sources of {s.year} depends on it: "
+                'write the month as a word' for s in map(self.sources.get, unclear) if rivals[s.kind == 'exam', s.year] > 1]
+
     # ---- derived values
 
     def _order(self):
-        """Sources: exams first, then everything else; newest year first; undated last; ties in declaration order.
+        """Sources: exams first, then everything else; newest date first (in one year, a source without a
+        month after the others); undated last; ties in declaration order.
         Questions get ids Q001... in topic order, then by their first place in source order."""
-        for rank, s in enumerate(sorted(self.sources.values(), key=lambda s: (s.kind != 'exam', -(s.year or 0), list(self.sources).index(s.id)))):
+        for rank, s in enumerate(sorted(self.sources.values(), key=lambda s: (s.kind != 'exam', [-part for part in s.when]))):
             s.rank = rank
         for q in self.questions:
             q.places.sort(key=lambda p: (self.sources[p.source].rank, natural(p.label)))
@@ -591,18 +606,20 @@ class Plan:
 
     def _weights(self):
         """Give every source without weight= its recency weight, and every source the reason for its weight."""
-        years = sorted({s.year for s in self.sources.values() if s.for_course and s.year}, reverse=True)
+        newest = max((s.year for s in self.sources.values() if s.for_course and s.year and s.kind != 'slides'), default=None)
         for s in self.sources.values():
             if s.weight is not None:
                 s.basis = 'set in config.py'
             elif not s.for_course:
                 s.weight, s.basis = 1, 'not made for this course (a book or another course)'
+            elif s.kind == 'slides':
+                s.weight, s.basis = 1, 'exercises set on the slides'
             elif s.year is None:
-                s.weight, s.basis = 3, 'made for this course, undated: counted as recent'
+                s.weight, s.basis = 1, UNDATED
             else:
-                r = years.index(s.year)
-                s.weight = max(1, 3 - r)
-                s.basis = f'{s.year}: ' + ('the newest year' if r == 0 else 'the year before the newest' if r == 1 else 'an older year')
+                gap = newest - s.year
+                s.weight = max(1, 3 - gap)
+                s.basis = f'{s.year}: ' + ('the newest year' if gap == 0 else 'the year before the newest' if gap == 1 else f'{gap} years before the newest')
 
     def _marks(self):
         """Marks scale for places that state no marks: stated marks sorted into small / mid / big by tertiles; each size takes the
@@ -651,6 +668,9 @@ class Plan:
         if not chapters:
             out.append('the deck has no bookmarks and config.py sets no CHAPTERS: run scan.py slides ... --chapters and set CHAPTERS = [(title, first slide), ...]')
         out += [f'CHAPTERS: {t!r} starts at slide {p}, outside the deck' for t, p in chapters if not self._in_deck(p)]
+        if chapters and chapters[0][1] > 1:              # slides before the first chapter are a chapter too: every slide is counted
+            last = chapters[0][1] - 1
+            chapters = _distinct([('Slide 1' if last == 1 else f'Slides 1-{last}', 1)] + chapters)
         titles = {t for t, _ in chapters}
         for t in self.topics.values():
             t.chapter = one_line(t.chapter) if isinstance(t.chapter, str) else t.chapter
@@ -696,17 +716,18 @@ class Plan:
 
     def _tags(self, smap):
         """KEY: a slide that a question worth more than SMALL_MARKS needs, or that carries a note.
-        SKIM: a slide only small questions need; an unneeded content slide in a chapter that has questions.
+        SKIM: a slide only small questions need; an unneeded content slide in a chapter that has questions, such as the slide that
+        the solve set of an untaught topic merely follows.
         SKIP: admin, agenda and divider slides (a title and nothing to learn), and every slide of a chapter no question needs.
         retag() then corrects ranges."""
         need = {}
         for q in self.questions:
             t = self.topics[q.topic]
-            r = t.range or (t.anchor, t.anchor)
-            for p in set(range(r[0], r[1] + 1)) | set(q.taught):
+            taught = range(t.range[0], t.range[1] + 1) if t.range else ()
+            for p in set(taught) | set(q.taught):
                 need.setdefault(p, []).append(q)
         noted = {a.page for a in self.notes}
-        asked = {chapter_of(p, self.chapters) for p in set(need) | noted}
+        asked = {chapter_of(p, self.chapters) for p in set(need) | noted} | {self.topics[q.topic].chapter for q in self.questions}
         tags = {}
         for p in range(1, self.n + 1):
             qs = need.get(p, [])

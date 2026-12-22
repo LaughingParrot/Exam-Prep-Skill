@@ -9,9 +9,13 @@ import subprocess
 import tempfile
 import unittest
 
+import pdfplumber
+from PIL import ImageChops
+from pypdf import Transformation
+from pypdf.generic import RectangleObject
 from openpyxl import load_workbook
 
-from fixture import CONFIG, ROOT, SCRIPTS, SKILL, make_course, put, run
+from fixture import CONFIG, ROOT, SCRIPTS, SKILL, make_course, put, rewrite_deck, run
 
 MODULES = {os.path.splitext(os.path.basename(p))[0]: p for p in glob.glob(os.path.join(SCRIPTS, '*.py'))}
 TEXT = ('.py', '.md', '.txt', '.json', '.yml', '.sh', '')
@@ -178,6 +182,62 @@ class Products(unittest.TestCase):
             _, book = self.build(odd, lambda c: c + "CHAPTERS = [('=1+1', 1), ('History', 5)]\n")
             self.assertEqual(book['Chapters']['A2'].data_type, 's')
             self.assertNotIn('history', [name.casefold() for name in book.sheetnames])
+
+    def test_order_weights_tags_and_chapters(self):
+        """The month decides between two papers of a year, the gap in years decides the weight, a slide that only carries an untaught
+        topic is not KEY, and slides before the first chapter are counted."""
+        more = """
+source('may', 'quiz.pdf', 'exam', name='May', date='May 2023')
+source('old', 'quiz.pdf', 'exam', name='Old', date='2014')
+source('sheet', 'quiz.pdf', 'tutorial', name='Sheet')
+source('deck', 'deck.pdf', 'slides', name='Deck')
+topic('extra', 'Untaught', anchor=8)
+question('extra', [At('q23', 'Q5', 1, marks=9), At('may', 'Q5', 1, marks=9)], [T('x')], [T('y')], by='ai')
+CHAPTERS = [('Late', 3), ('Kinetics', 5)]
+"""
+        with tempfile.TemporaryDirectory(prefix='exam-prep-tests-') as tmp:
+            _, book = self.build(tmp, lambda c: c.replace("date='2023'", "date='March 2023'").replace('slides=(5, 8)', 'slides=(5, 6)') + more)
+            weight = {r[0]: r[7] for r in book['Sources'].iter_rows(values_only=True)}
+            self.assertEqual([weight[s] for s in ('may', 'q23', 'old', 'sheet', 'deck')], [3, 3, 1, 1, 1])
+            self.assertEqual([r[0] for r in book['Sources'].iter_rows(min_row=2, max_row=3, values_only=True)], ['may', 'q23'])
+            chapters = [(r[0], r[1], r[9]) for r in book['Chapters'].iter_rows(min_row=2, max_row=4, values_only=True)]
+            self.assertEqual(chapters, [('Slides 1-2', '1-2', '2 / 0 / 0'), ('Late', '3-4', '2 / 0 / 0'), ('Kinetics', '5-8', '2 / 2 / 0')])
+
+    def test_turned_and_offset_pages(self):
+        """A slide stored turned or offset gets its tag in the corner a reader sees and its note beside its target, as any other."""
+        def store_otherwise(w):
+            for i, (angle, matrix) in enumerate(((90, (0, 1, -1, 0, 540, 0)), (180, (-1, 0, 0, -1, 720, 540)), (270, (0, -1, 1, 0, 0, 720)), (0, (1, 0, 0, 1, 90, -40))), 1):
+                page = w.pages[i]
+                page.add_transformation(Transformation(matrix))
+                page.mediabox = RectangleObject((0, 0, 540, 720) if angle % 180 else (90, -40, 810, 500) if not angle else (0, 0, 720, 540))
+                page.cropbox = page.mediabox
+                page.rotate(angle)
+
+        with tempfile.TemporaryDirectory(prefix='exam-prep-tests-') as tmp:
+            looks = []
+            for name, change in (('plain', None), ('stored', store_otherwise)):
+                folder = os.path.join(tmp, name)
+                make_course(folder)
+                if change:
+                    rewrite_deck(folder, change)
+                notes = ''.join(f"\nannotate({n}, 'Worked example', 'a note')" for n in range(2, 6))
+                put(folder, 'config.py', CONFIG + notes)
+                run(folder, 'scan.py', 'slides', 'deck.pdf', 'work')
+                run(folder, 'build.py', 'config.py', 'out')
+                with pdfplumber.open(os.path.join(folder, 'out', 'Study slides.pdf')) as doc:
+                    looks.append([page.to_image(resolution=36).original.convert('L') for page in doc.pages])
+            self.assertEqual(len(looks[0]), len(looks[1]))
+            for number, (plain, stored) in enumerate(zip(*looks), 1):
+                with self.subTest(f'page {number}'):
+                    self.assertEqual(plain.size, stored.size)
+                    different = sum(ImageChops.difference(plain, stored).histogram()[90:])
+                    self.assertLess(different, 0.004 * plain.width * plain.height)
+
+    def test_formulas_can_be_searched(self):
+        with tempfile.TemporaryDirectory(prefix='exam-prep-tests-') as tmp:
+            self.build(tmp, str)
+            with pdfplumber.open(os.path.join(tmp, 'out', 'Study slides.pdf')) as doc:
+                self.assertIn('frac{d[A]}{dt}', ''.join((page.extract_text() or '') for page in doc.pages).replace(' ', ''))
 
 
 if __name__ == '__main__':

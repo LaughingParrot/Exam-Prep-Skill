@@ -32,10 +32,10 @@ from typing import Optional
 import pdfplumber
 from pypdf import PdfReader, PdfWriter, Transformation
 from reportlab.lib.colors import HexColor, white
-from reportlab.pdfgen import canvas
 
 import index
 import looks
+import pages
 import plan as planning
 import typeset as ts
 from base import Report, Staging, UserError, chapter_of, cli, file_hash, load_json, one_line, pages_text, range_text, save_json, shown_path, status
@@ -43,7 +43,7 @@ from diagram import Diagram
 from elements import Note, Table, Text, walk
 from notes import draw as draw_note, place as place_note, text_size as note_size
 from plan import TAGS, stated
-from slide import CORNER_TAG, Slide, flow
+from slide import CORNER_TAG, SHRUNK, Slide, flow
 from slidemap import SlideMap
 from typeddoc import typed_path
 
@@ -158,7 +158,7 @@ class Drawing:
 
     def draw(self):
         """Draw everything into self.paths: the legend and solve sets (solve), notes (notes), idea slides (ideas), corner tags (tags)."""
-        c = canvas.Canvas(self.paths['solve'])
+        c = ts.Canvas(self.paths['solve'])
         self.legend(c)
         groups, spans = self.solve_sets(c)
         c.save()
@@ -166,9 +166,8 @@ class Drawing:
         return Drawn(groups, spans, overlay, idea, self.corner_tags())
 
     def size(self, page):
-        """(width, height) of an original slide, in points."""
-        box = self.src.pages[page - 1].mediabox
-        return float(box.width), float(box.height)
+        """(width, height) of an original slide as it is shown, in points."""
+        return pages.size(self.src.pages[page - 1])
 
     def template(self, page, name=None):
         """The look of slides inserted after `page`: `name`, look(page, ...), or measured from the slide map."""
@@ -194,7 +193,8 @@ class Drawing:
             text += ' A slide that sets an exercise is followed by its solution.'
         if self.plan.notes:
             text += ' Orange ▸ notes with an arrow explain a step a slide leaves out; an IDEA slide follows when a longer explanation is needed.'
-        Text(text, size=14).draw(s, x, y - 4, w)
+        fitting = [size for size in (14, 13, 12, 11, 10, 9) if Text(text, size=size).height(s, w) <= y - 4 - s.ybot]
+        Text(text, size=fitting[0] if fitting else 8).draw(s, x, y - 4, w)
         c.showPage()
 
     def _summary(self, tq):
@@ -274,9 +274,9 @@ class Drawing:
             by_page.setdefault(a.page, []).append(a)
         if not by_page:
             return {}, {}
-        ov, ideas = canvas.Canvas(self.paths['notes']), canvas.Canvas(self.paths['ideas'])
+        ov, ideas = ts.Canvas(self.paths['notes']), ts.Canvas(self.paths['ideas'])
         overlay, idea, n_ov, n_idea = {}, {}, 0, 0
-        with pdfplumber.open(self.plan.slides) as doc:
+        with pdfplumber.open(self.smap.pdf) as doc:
             for page in sorted(by_page):
                 ov.setPageSize(self.size(page))
                 taken, drew, start = [], False, n_idea
@@ -312,7 +312,7 @@ class Drawing:
     def corner_tags(self):
         """One overlay page per (tag, page size), canvas tags. Returns {(tag, w, h): page index}."""
         sizes = sorted({tuple(round(v, 1) for v in self.size(p)) for p in range(1, len(self.src.pages) + 1)})
-        c, at = canvas.Canvas(self.paths['tags']), {}
+        c, at = ts.Canvas(self.paths['tags']), {}
         for w, h in sizes:
             for tag, (colour, _) in TAGS.items():
                 c.setPageSize((w, h))
@@ -355,17 +355,16 @@ def merge(plan, d, drawn):
 
     def add(page, kind, slide, tag):
         pg = w.add_page(page)
-        box = pg.mediabox
-        pw, ph = round(float(box.width), 1), round(float(box.height), 1)
+        pw, ph = (round(v, 1) for v in pages.size(pg))
         key = (tag, pw, ph) if (tag, pw, ph) in tags_at else min((k for k in tags_at if k[0] == tag), key=lambda k: abs(k[1] - pw) + abs(k[2] - ph))
-        pg.merge_transformed_page(tag_pages[tags_at[key]], Transformation().translate(pw - key[1], ph - key[2]))
+        pg.merge_transformed_page(tag_pages[tags_at[key]], Transformation().translate(pw - key[1], ph - key[2]).transform(pages.onto(pg)))
         kinds.append((kind, slide))
         return len(w.pages) - 1
 
     for i, page in enumerate(d.src.pages, 1):
         out_page[i] = add(page, 'o', i, plan.tags[i])
         if i in overlay:
-            w.pages[out_page[i]].merge_page(ov_pages[overlay[i]])
+            w.pages[out_page[i]].merge_transformed_page(ov_pages[overlay[i]], pages.onto(page))
         if i == 1:
             solve_at[0] = len(w.pages)
             w.add_page(solve.pages[0])                   # the legend: no corner tag
@@ -458,7 +457,7 @@ def verify(plan, smap, src, out_path, out_page, expected, log):
       out_page  {slide: index of its page in the copy}  expected  how many pages the copy must have
       log       (level, page, code, message) findings collected while drawing"""
     rep = Report('build')
-    _verify_copy(rep, src, PdfReader(out_path), out_page, expected)
+    _verify_copy(rep, src, plan.slides, out_path, out_page, expected)
     _verify_text(rep)
     _verify_sources(rep, plan)
     if smap.unread():
@@ -470,15 +469,19 @@ def verify(plan, smap, src, out_path, out_page, expected, log):
     return rep
 
 
-def _verify_copy(rep, src, out, out_page, expected):
-    """R1: every original slide is in the copy with its number as label and all its text, and every bookmark opens its slide."""
+def _verify_copy(rep, src, slides_path, out_path, out_page, expected):
+    """R1: every original slide is in the copy with its number as label and all its text, and every bookmark opens its slide. The
+    texts are compared as pdfium reads them; a slide that seems to have lost words is read again with pypdf before it is reported."""
+    out, before, after = PdfReader(out_path), pages.texts(slides_path), pages.texts(out_path)
     if len(out.pages) != expected:
         rep.add('error', None, 'page-count', f'the PDF has {len(out.pages)} pages, {expected} were expected')
     labels = out.page_labels
     for i, j in out_page.items():
         if labels[j] != str(i):
             rep.add('error', i, 'label', f'slide {i} is labelled {labels[j]!r}')
-        lost = _word_counts(src.pages[i - 1].extract_text()) - _word_counts(out.pages[j].extract_text())
+        lost = _word_counts(before[i - 1]) - _word_counts(after[j])
+        if lost:
+            lost = _word_counts(src.pages[i - 1].extract_text()) - _word_counts(out.pages[j].extract_text())
         if lost:
             rep.add('error', i, 'changed', f'text of the original slide is missing in the study copy: {sorted(lost)[:8]}')
     landed = set(all_bookmarks(out))
@@ -488,7 +491,9 @@ def _verify_copy(rep, src, out, out_page, expected):
 
 
 def _verify_text(rep):
-    """Characters that typeset could not draw, or could draw only letter by letter."""
+    """Characters that typeset could not draw, or could draw only letter by letter, and content too small to read."""
+    for msg in shrunk_content():
+        rep.add('warn', None, 'shrunk', msg)
     if ts.MISSING:
         rep.add('warn', None, 'glyphs', f"no font on this machine can draw {''.join(sorted(ts.MISSING))!r}: they show as empty boxes; write them in LaTeX ($...$), use other characters, or install a font that has them")
     if ts.UNSHAPED:
@@ -514,6 +519,14 @@ def _verify_sources(rep, plan):
                 rep.add('warn', None, 'typed-stale', f'{plan.shown(f)} changed after it was typed: run scan.py docs again')
             elif not d.get('complete'):
                 rep.add('warn', None, 'typed-incomplete', f'{plan.shown(f)} has pages that are not typed yet: finish scan.py docs')
+
+
+def shrunk_content():
+    """What was scaled down until it is hard to read, one message for each slide title (slide.SHRUNK)."""
+    smallest = {}
+    for title, k in SHRUNK:
+        smallest[title] = min(k, smallest.get(title, 1))
+    return [f'{title!r}: something is taller than a slide and cannot be cut, so it is drawn at {k:.0%} of its size: divide it into smaller elements' for title, k in smallest.items()]
 
 
 def _draws(elements):
@@ -646,7 +659,7 @@ def main():
         rehearse(plan, smap)
         print(plan.summary())
         todo = [f'{len(smap.unread())} slides are not read yet: run scan.py slides until CLEAN'] if smap.unread() else []
-        todo += undrawn_figures(plan)
+        todo += undrawn_figures(plan) + shrunk_content()
         status(todo, 'config.py is valid and fits the slides')
         return
     build(plan, smap, a.out)

@@ -4,6 +4,7 @@ config.py builds them (references/content.md); slide.flow() lays them on slides;
   Text Note Gap Break Code Table Columns   and Diagram (diagram.py): the elements, subclasses of El
   walk()     every element of a list, those inside Columns included
   marker()   the list marker a text starts with
+  cut_text() a text cut in two where its first part fits
   P          a wrapped paragraph with mini-markup, equations and font fallback; every element that wraps text uses it
   Surface    what elements draw on: a canvas and a body font. slide.Slide adds the deck's look and the room left
 """
@@ -20,6 +21,7 @@ from reportlab.platypus import Paragraph
 import typeset as ts
 from base import UserError
 from looks import col, hexstr, readable
+from reading import NO_SPACE_SCRIPT
 
 NOTE_INK, NOTE_FILL, NOTE_EDGE = '#B45F06', '#FFF6EA', '#F0C28A'
 
@@ -86,6 +88,7 @@ class El:
       height(s, w)      -> the height it needs at width w
       draw(s, x, y, w)  -> the height used, after drawing it with its top-left corner at (x, y), y pointing up
       split(s, w, room) -> (part that fits in room, rest), only if it can continue on the next slide
+      cut(s, w, room)   -> the same for an element too tall for a whole slide, where split() finds no good place
       walk()            -> itself and what it holds, only if it holds other elements
     s is the Slide (its look s.t, its body size s.size and its canvas s.c); lengths are logical points."""
 
@@ -99,6 +102,11 @@ class El:
 
     def split(self, s, w, room):
         """(part that fits in room, rest), or None when the element cannot continue on the next slide."""
+        return None
+
+    def cut(self, s, w, room):
+        """(part that fits in room, rest) of an element taller than an empty slide, cut anywhere rather than shrunk until nobody can
+        read it; None when that is impossible."""
         return None
 
     def walk(self):
@@ -120,6 +128,38 @@ def marker(text):
     """The list marker a text starts with, as printed ('(a)', 'ii.', '3)', '①', '二、'), or ''. Markup tags are skipped."""
     m = MARKER.match(re.sub(r'<[^>]*>', '', text).lstrip())
     return m.group() if m else ''
+
+
+_PIECE = re.compile(r'(?<!\\)\$.+?(?<!\\)\$|<[^<>]*>|&\w+;|\s+|[^\s<$&]+|.', re.S)       # an equation, a tag, an entity, spaces, a word
+
+
+def cut_text(text, fits):
+    """(head, tail) of a text, head being the longest part for which fits(head) is true; None when not even its first word fits. The
+    cut is between two words (between two characters where a script has no spaces); markup open at the cut is closed and opened again."""
+    places, tags = [], []                                # [(position, tags open there)]
+    for m in _PIECE.finditer(text):
+        piece = m.group()
+        if piece.startswith('</') and tags:
+            tags = tags[:-1]
+        elif re.match(r'<\w', piece) and not piece.endswith('/>'):
+            tags = tags + [piece]
+        elif piece.isspace():
+            places.append((m.end(), tags))
+        elif not piece.startswith('$'):
+            places += [(m.start() + i, tags) for i, ch in enumerate(piece) if i and NO_SPACE_SCRIPT.match(ch)]
+
+    def head(place):
+        end, still_open = place
+        return text[:end].rstrip() + ''.join('</' + re.match(r'<(\w+)', tag).group(1) + '>' for tag in reversed(still_open))
+
+    low, high = 0, len(places)                           # the first `low` places fit
+    while low < high:
+        middle = (low + high + 1) // 2
+        low, high = (middle, high) if fits(head(places[middle - 1])) else (low, middle - 1)
+    if not low or not text[places[low - 1][0]:].strip():
+        return None
+    end, still_open = places[low - 1]
+    return head(places[low - 1]), ''.join(still_open) + text[end:]
 
 
 class Text(El):
@@ -163,6 +203,21 @@ class Text(El):
         """The wrapped text and the space after it."""
         return self._para(s).wrap(w, 10000)[1] + self.after
 
+    def _with_text(self, text):
+        """A copy with another text."""
+        new = copy.copy(self)
+        new.text = text
+        return new
+
+    def cut(self, s, w, room):
+        """Cut between two words; the rest of a bullet hangs where the bullet's text does, without a second bullet."""
+        parts = cut_text(self.text, lambda t: self._with_text(t).height(s, w) <= room)
+        if not parts:
+            return None
+        rest = self._with_text(parts[1])
+        rest.indent, rest.bullet, rest.marker = self.indent + (self.HANG if self.bullet else 0), False, ''
+        return self._with_text(parts[0]), rest
+
     def draw(self, s, x, y, w):
         """The wrapped text, with the deck's bullet unless the text has its own marker."""
         p = self._para(s)
@@ -196,6 +251,11 @@ class Note(El):
     def height(self, s, w):
         """The wrapped text and the box around it."""
         return self._para(s).wrap(w - 16, 10000)[1] + 8
+
+    def cut(self, s, w, room):
+        """Cut between two words: two boxes."""
+        parts = cut_text(self.text, lambda t: Note(t, self.size).height(s, w) <= room)
+        return parts and tuple(Note(t, self.size) for t in parts)
 
     def draw(self, s, x, y, w):
         """The box, then the text."""
@@ -355,7 +415,7 @@ class Table(El):
 
         if self.colw:
             ws = [max(given, word) for given, word in zip(self.colw, widths(self.size, ts.longest_word))]
-            if sum(ws) <= w:
+            if sum(ws) <= w + 0.5:
                 return self.size, ws
         full = widths(self.size, ts.width)
         k = w / sum(full)
@@ -413,8 +473,50 @@ class Table(El):
             n -= 1
         while n > self.header + 1 and any(r < n < r + nr for (r, _), (nr, _) in self.spans.items()):
             n -= 1
-        if n <= self.header + 1 or n >= len(self.rows):
+        return None if n <= self.header + 1 or n >= len(self.rows) else self._split_at(n)
+
+    def cut(self, s, w, room):
+        """Cut above the first row that does not fit, or through the first row when it is taller than the slide: each of its cells
+        continues in the next part. None for a row with a cell merged over several rows."""
+        size, ws, hs = self._layout(s, w)
+        h, left = self.header, room - self.AFTER - self._cap(size) - sum(hs[:self.header])
+        same = copy.copy(self)                               # both parts keep this text size and these columns
+        same.size, same.colw = size, ws
+        n = h
+        while n < len(hs) and sum(hs[h:n + 1]) <= left:
+            n += 1
+        tall = [(r, nr) for (r, _), (nr, _) in self.spans.items() if nr > 1]
+        while n > h and any(r < n < r + nr for r, nr in tall):
+            n -= 1
+        if h < n < len(hs):
+            return same._split_at(n)
+        if n == len(hs) or left < 3 * size * 1.55 or any(r <= h < r + nr for r, nr in tall):
             return None
+        heads, tails = [], []
+        for i, v in enumerate(self.rows[h]):
+            red, font = '!' if v.startswith('!') else '', self._cell_font(s, h, i)
+            width = sum(ws[i:i + self.spans.get((h, i), (1, 1))[1]]) - 2 * self.PAD
+
+            def fits(t, font=font, width=width):
+                return P(t, font, size, '#000000').wrap(width, 10000)[1] + size * 0.6 <= left
+
+            parts = (v, '') if not v or fits(v[len(red):]) else cut_text(v[len(red):], fits)
+            if not parts:
+                return None
+            heads.append(parts[0] if parts[0] == v else red + parts[0])
+            tails.append(parts[1] and red + parts[1])
+        same.rows = self.rows[:h] + [heads, tails] + self.rows[h + 1:]
+
+        def after(cells):
+            """A {(row, col): value} with row h standing twice."""
+            return {(r + shift, c): v for (r, c), v in cells.items() for shift in ((0, 1) if r == h else (int(r > h),))}
+
+        same.spans, same.fills = after(self.spans), after(self.fills)
+        same.boldrows = {r for r, _ in after({(r, 0): True for r in self.boldrows})}
+        return same._split_at(h + 1)
+
+    def _split_at(self, n):
+        """(rows above row n, the header rows and the rows from n on) as two tables."""
         h = self.header
 
         def moved(r):
@@ -490,15 +592,15 @@ class Columns(El):
         return max(sum(e.height(s, a) for e in self.left), sum(e.height(s, b) for e in self.right))
 
     @staticmethod
-    def _take(els, s, w, room):
-        """(head, tail) of a column: the elements that fit in room, the last of them split when it can be."""
+    def _take(els, s, w, room, cut):
+        """(head, tail) of a column: the elements that fit in room, the last of them split when it can be (or cut, if cut)."""
         used = 0
         for i, e in enumerate(els):
             h = e.height(s, w)
             if used + h <= room + 0.5:
                 used += h
                 continue
-            parts = e.split(s, w, room - used)
+            parts = e.split(s, w, room - used) or (e.cut(s, w, room - used) if cut else None)
             head, tail = (els[:i] + [parts[0]], [parts[1]] + els[i + 1:]) if parts else (els[:i], els[i:])
             while head and is_heading(head[-1]):            # a heading stays with what it heads
                 tail.insert(0, head.pop())
@@ -507,8 +609,16 @@ class Columns(El):
 
     def split(self, s, w, room):
         """Both columns cut at the same height: what fits stays on this slide, the rest continues side by side on the next."""
+        return self._cut_both(s, w, room, False)
+
+    def cut(self, s, w, room):
+        """As split(), also through an element that is itself taller than the slide."""
+        return self._cut_both(s, w, room, True)
+
+    def _cut_both(self, s, w, room, cut):
+        """(what fits, the rest) as two Columns, or None when one column would run ahead of the other."""
         a, b = self._ws(w)
-        (lh, lt), (rh, rt) = self._take(self.left, s, a, room), self._take(self.right, s, b, room)
+        (lh, lt), (rh, rt) = self._take(self.left, s, a, room, cut), self._take(self.right, s, b, room, cut)
         if not (lh or rh) or not (lt or rt) or (self.left and not lh) or (self.right and not rh):
             return None                                   # the two columns move on together, never one ahead of the other
         return Columns(lh, rh, self.share, self.gap), Columns(lt, rt, self.share, self.gap)

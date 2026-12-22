@@ -1,5 +1,5 @@
 {
- "built": "2026-12-22 20:48:25",
+ "built": "2026-12-22 23:50:50",
  "inputs": {
   "config": {
    "path": "config.py",
@@ -43,8 +43,8 @@
   }
  },
  "products": {
-  "Calculus I study slides.pdf": "97a1fdbfa8dead1f",
-  "Calculus I question index.xlsx": "62f3d6d590c3538d"
+  "Calculus I study slides.pdf": "1576de3c1ad28c0c",
+  "Calculus I question index.xlsx": "6f5ecd00f8e2b3a8"
  },
  "counts": {
   "slides": 11,

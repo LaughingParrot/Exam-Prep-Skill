@@ -6,12 +6,14 @@ Imports run only upward in this table (a module uses the ones above it); there a
 | Module | Responsibility | Public interface |
 |---|---|---|
 | `base.py` | User errors, verification reports, atomic writes, staging, hashing, page images and ink, page-number text. | `UserError`, `cli`, `Report` of `Finding`s, `status`, `pdf_pages`, `atomic_write`, `save_json`, `load_json`, `save_image`, `file_hash`, `shown_path`, `Staging`, `page_image`, `PageImages`, `render_page`, `ink_mask`, `ink_share`, `page_range`, `range_text`, `pages_text`, `chapter_of`, `one_line`, `natural` |
+| `dates.py` | Dates as documents print them, in several languages, and which part is the day. | `readings`, `settle`, `YEAR` |
+| `pages.py` | Rotated, cropped and offset pages: the page as shown and as stored. The text of every page, quickly. | `upright`, `size`, `onto`, `texts` |
 | `reading.py` | What reading a slide and reading a document share: words of any script, word gaps, unreadable characters, figures, blank pages, the shape of a readings file. | `words`, `normal`, `run_together`, `word_gap`, `symbol_decoded`, `garbled`, `area`, `has_figure`, `is_blank`, `check_readings` |
-| `typeset.py` | Fonts with fallback (PDF standard fonts, then ZapfDingbats, STIX, then a font installed on the machine) and LaTeX equations. | `styled`, `family_of`, `style_of`, `width`, `draw`, `markup`, `literal`, `rise`, `depth`, `MISSING`, `UNSHAPED` |
+| `typeset.py` | Fonts with fallback (PDF standard fonts, then ZapfDingbats, STIX, then a font installed on the machine) and LaTeX equations. | `styled`, `family_of`, `style_of`, `width`, `draw`, `markup`, `literal`, `rise`, `depth`, `Canvas`, `MISSING`, `UNSHAPED` |
 | `looks.py` | Templates: what an inserted slide looks like, measured from the deck or registered by hand. Colours. | `register_template`, `sized`, `from_map`, `describe`, `TEMPLATES`, `col`, `hexstr`, `luminance`, `readable` |
-| `elements.py` | The elements inserted slides are made of. | `El` → `Text Note Gap Break Code Table Columns`, `Surface`, `P`, `walk`, `marker`, `is_heading` |
+| `elements.py` | The elements inserted slides are made of. | `El` → `Text Note Gap Break Code Table Columns`, `Surface`, `P`, `walk`, `marker`, `cut_text`, `is_heading` |
 | `diagram.py` | The `Diagram` element: layout, edge routing, labels. | `El` → `Diagram` |
-| `slide.py` | One inserted slide, and the flow of elements over slides. | `Surface` → `Slide`, `flow`, `fit`, `clip`, `CORNER_TAG` |
+| `slide.py` | One inserted slide, and the flow of elements over slides. | `Surface` → `Slide`, `flow`, `fit`, `clip`, `CORNER_TAG`, `SHRUNK` |
 | `notes.py` | Places a note on an original slide without covering anything. | `place`, `draw`, `text_size` |
 | `slidemap.py` | The slide map: one read of every slide, cached; slide kinds; slide suggestions. | `SlideMap.open`, `read_slide`, `kind_of`, `terms` |
 | `chapters.py` | The check of the bookmarks, and the proposal of chapters when they are wrong. | `check_bookmarks`, `audit`, `signals` |
@@ -84,6 +86,11 @@ Each piece of behaviour has one definition, used everywhere it is needed:
 - **No language assumed.** Text is compared through `reading.words` and `reading.normal`, which keep the letters of every script. Output is UTF-8 whatever the console's encoding is (`base.cli`).
 - **Nothing personal.** No file of the repository, and no product, holds a path of somebody's computer or an address (`tests/test_repository.py` checks the repository).
 
+## Pages stored rotated, cropped or offset (`pages.py`)
+- Everything is measured and drawn for the page as shown: upright, lower left corner at (0, 0). When a deck has other pages, `pages.upright` writes a copy with those pages set upright into WORK; the slide map, the looks and the notes read that copy (`SlideMap.pdf`).
+- The study copy is made from the original pages, which stay as stored. `pages.onto` turns the corner tag and the notes to fit each of them.
+- `build._verify_copy` compares the texts as pdfium reads them (`pages.texts`), because pypdf reads every font again on every page. A slide that seems to have lost words is read again with pypdf before it is reported.
+
 ## How a look is measured (`looks.from_map`)
 - Each part of a look comes from the anchor slide when the anchor has it, otherwise from the nearest slide that does (`_nearest_slide`).
 - Fonts and colours come only from slides read from their text layer (`_measured`). A slide the model read has no measured style, so it is used only when no slide has a text layer.
@@ -121,12 +128,12 @@ Each piece of behaviour has one definition, used everywhere it is needed:
 ## Page flow (`slide.flow`)
 - Elements fill a slide from the top; one that does not fit splits (`split`) or moves to the next slide, which is titled "(contd.)".
 - A heading (`elements.is_heading`: bold, not a bullet) is kept with what it heads (`_keeps`): the next element, or short lead-in paragraphs (up to `LEAD_IN` points) and the figure after them.
-- An element that cannot split is scaled into the room left when it misses by at most `1 - SHRINK`, and scaled onto an empty slide when it is taller than a whole slide.
+- An element that cannot split is scaled into the room left when it misses by at most `1 - SHRINK`. One much taller than an empty slide is cut (`El.cut`: a paragraph between two words, a table row through its cells); what cannot be cut is scaled, and reported as `shrunk` when that makes it hard to read (`LEGIBLE`).
 - `Columns.split` cuts both columns at the same height, and only when both have something to show, so the columns move on together.
 
 ## Extending
 - **A new element** (for example a chart or a chemical structure):
-  - Subclass `elements.El` with `height(s, w)` and `draw(s, x, y, w)`, plus `split(s, w, room)` if it can continue on the next slide, and `walk()` if it holds other elements (as `Columns` does).
+  - Subclass `elements.El` with `height(s, w)` and `draw(s, x, y, w)`, plus `split(s, w, room)` if it can continue on the next slide, `cut(s, w, room)` if it can be taller than a whole slide, and `walk()` if it holds other elements (as `Columns` does).
   - Draw a line of text with `s.write` and a caption with `s.caption`.
   - Use `typeset.draw` and `typeset.width` for one-line text and `elements.P` for paragraphs. They give the same mini-markup, equations and font fallback everywhere.
   - Validate the arguments in `__init__` and raise `UserError`: the error then cites the config.py line.
@@ -141,6 +148,8 @@ Each piece of behaviour has one definition, used everywhere it is needed:
 - **Tags** themselves are fixed (SKILL.md R2). Change `plan.TAGS` only together with the legend text and the docs.
 
 ## Tests
+The folders `tests/` and `examples/` are in the skill's repository (https://github.com/LaughingParrot/Exam-Prep-Skill), not in the installed package.
+
 `python -m unittest discover tests` runs everything in about a minute. The tests make their own small course; they need only the skill's libraries.
 
 | File | What it covers |

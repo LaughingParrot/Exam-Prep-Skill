@@ -10,9 +10,10 @@ Fonts
   build.py reports both.
 Equations
   Text between $...$ is LaTeX, typeset with matplotlib's mathtext (a LaTeX subset; no TeX install). \$ is a literal dollar sign.
-  Each equation is drawn once as a transparent PNG in a content-addressed cache and reused.
+  Each equation is drawn once as a transparent PNG in a content-addressed cache and reused. Canvas writes its LaTeX invisibly
+  over the picture, so a reader can search, select and copy it.
 
-Public: styled, family_of, style_of, width, draw, markup, literal, rise, depth, MISSING, UNSHAPED.
+Public: Canvas, styled, family_of, style_of, width, draw, markup, literal, rise, depth, MISSING, UNSHAPED.
 """
 import functools
 import hashlib
@@ -25,6 +26,7 @@ from collections import Counter
 from reportlab.lib.fonts import addMapping
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfgen import canvas
 
 from base import UserError, save_image
 
@@ -226,6 +228,7 @@ REWRITES = [    # LaTeX that mathtext lacks -> what it has (in this order)
     (r'\\xleftarrow\{((?:[^{}]|\{[^{}]*\})*)\}', r'\\overset{\1}{\\longleftarrow}'),
 ]
 _equations = {}
+_latex = {}      # png path of an equation -> its LaTeX
 
 
 @functools.cache
@@ -282,8 +285,33 @@ def _equation(expr, size, color='#000000'):
         if not os.path.exists(path):
             save_image(img, path)
         k = 72 / DPI
+        _latex[path] = expr
         _equations[key] = (path, alpha.size[0] * k, alpha.size[1] * k, parsed.depth * k)
     return _equations[key]
+
+
+class Canvas(canvas.Canvas):
+    """The ReportLab canvas of every page the skill draws. An equation is a picture; its LaTeX is written over it as invisible text
+    (as over a scan), so that searching, selecting and copying work."""
+    INVISIBLE = 3                                        # PDF text rendering mode: neither filled nor stroked
+
+    def drawImage(self, image, x, y, width=None, height=None, *args, **kwargs):
+        """Draw a picture as ReportLab does; over an equation, also its LaTeX."""
+        drawn = super().drawImage(image, x, y, width, height, *args, **kwargs)
+        latex = _latex.get(getattr(image, 'fileName', image))
+        if latex and width and height:
+            size = height * 0.7
+            natural = _plain_width(latex, 'Sans', size)
+            self.saveState()
+            text = self.beginText(x, y + height * 0.2)
+            text.setTextRenderMode(self.INVISIBLE)
+            text.setHorizScale(100 * width / natural)
+            for font, run in _runs(latex, 'Sans'):
+                text.setFont(font, size)
+                text.textOut(run)
+            self.drawText(text)
+            self.restoreState()
+        return drawn
 
 
 # ---------------------------------------------------------------------------------------------------- one line, or a paragraph

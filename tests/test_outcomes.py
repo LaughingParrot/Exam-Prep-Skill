@@ -64,6 +64,9 @@ case('output name with bad characters', 'error', add="OUTPUT_PDF = 'a:b?.pdf'")
 case('output name without extension', 'error', add="OUTPUT_PDF = 'study'")
 case('two outputs with one name', 'error', add="OUTPUT_PDF = 'x.pdf'\nOUTPUT_INDEX = 'x.pdf'")
 
+case('date that can be read two ways', 'error', add="source('w', 'quiz.pdf', 'exam', name='W', date='6/10/2023')")
+case('date that the other dates explain', 'clean', add="source('w', 'quiz.pdf', 'exam', name='W', date='6/10/2023')\nsource('v', 'quiz.pdf', 'exam', name='V', date='18/02/2023')")
+
 # ---- config.py: content
 case('unclosed markup', 'error', swap=(RATE, "[T('<b>Give the rate law of"))
 case('unclosed markup, found by --check', 'error', CHECK, swap=(RATE, "[T('<b>Give the rate law of"))
@@ -76,6 +79,8 @@ case('very long title', 'clean', add="topic('lt', 'A ' + 'very ' * 60 + 'long na
 case('element taller than a slide', 'clean', add=asked("[Columns([T('word ' * 900)], [T('y')])]"))
 case('table: short and long rows', 'clean', add=asked("[Table([['a', 'b', 'c'], ['1'], ['1', '2', '3', '4']])]"))
 case('table: long cells', 'clean', add=asked("[Table([['a', 'b'], ['long words here ' * 12, 'and more of them ' * 9]])]"))
+case('table row taller than a slide', 'clean', add=asked("[Table([['a', 'b'], ['cell ' * 900, 'z'], ['end', 'y']])]"))
+case('diagram taller than a slide', 'warn:shrunk', add=asked("[Diagram({'a': dict(at=(0.5, 0.1)), 'b': dict(at=(0.5, 0.9))}, h=1500)]"))
 case('table: empty', 'error', add=asked('[Table([])]'))
 case('table: widths as ratios', 'error', add=asked("[Table([['a', 'b'], ['1', '2']], colw=[1, 3])]"))
 case('table: span outside', 'error', add=asked("[Table([['a', 'b'], ['1', '2']], spans={(1, 1): (3, 3)})]"))
