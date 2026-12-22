@@ -173,6 +173,16 @@ def ink_share(mask):
     return mask.histogram()[255] / (mask.width * mask.height)
 
 
+def shown_path(path, folder):
+    """How a product names a file: relative to folder, with forward slashes; only the file name when it lies outside folder. So a
+    product says nothing about the computer it was made on."""
+    try:
+        rel = os.path.relpath(path, folder)
+    except ValueError:                                   # another drive on Windows
+        return os.path.basename(path)
+    return os.path.basename(path) if rel.startswith('..') else rel.replace(os.sep, '/')
+
+
 def file_hash(path):
     """First 16 hex digits of the file's SHA-256."""
     h = hashlib.sha256()
@@ -330,6 +340,11 @@ def chapter_of(page, chapters):
         if start <= page:
             found = title
     return found
+
+
+def one_line(text):
+    """text without control characters: a bookmark's title may hold a line break or a vertical tab."""
+    return re.sub(r'[\x00-\x1f\x7f]+', ' ', text).strip()
 
 
 def natural(label):

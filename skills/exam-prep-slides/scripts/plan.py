@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from statistics import median
 from typing import Optional
 
-from base import UserError, chapter_of, natural, page_range, pdf_pages
+from base import UserError, chapter_of, natural, one_line, page_range, pdf_pages, shown_path
 from diagram import Diagram
 from elements import Break, Code, Columns, El, Gap, Note, Table, Text, walk
 from looks import TEMPLATES, register_template
@@ -271,6 +271,7 @@ def At(source, label, page, marks=None):
       page    its page in the source file    marks  the marks printed there, or None"""
     if not isinstance(page, int) or page < 1:
         _bad(_where(), f'At({source!r}, {label!r}): page must be a page number of the source file')
+        page = 1                                         # the problem is recorded; the other checks still need a number
     if marks is not None and not _number(marks):
         _bad(_where(), f'At({source!r}, {label!r}): marks must be a positive number, or None when the source states none')
     return Place(source, str(label), page, marks)
@@ -281,6 +282,7 @@ def Key(source, pages):
     pages = [pages] if isinstance(pages, int) else list(pages)
     if not pages or not all(isinstance(p, int) and p >= 1 for p in pages):
         _bad(_where(), f'Key({source!r}, ...): pages must be page numbers')
+        pages = [1]
     return Answer(source, pages)
 
 
@@ -404,6 +406,19 @@ def _fail(what, problems):
     raise UserError(f'{what}: {len(problems)} problem(s)\n' + '\n'.join('  ' + p for p in problems))
 
 
+def _distinct(chapters):
+    """[(title, first slide)] with every title different, because a chapter is known by its title: a repeated one ('Summary') gets
+    its slide number."""
+    out, seen = [], set()
+    for title, page in chapters:
+        name, k = title, 2
+        while name in seen:
+            name, k = f'{title} (slide {page})' if k == 2 else f'{title} (slide {page}, {k - 1})', k + 1
+        seen.add(name)
+        out.append((name, page))
+    return out
+
+
 class Plan:
     """The checked plan. It is complete after resolve(smap), which sets chapters, tags and every topic's chapter.
       sources topics            {id: Source}, {key: Topic}          questions  [Question] in topic order
@@ -441,6 +456,10 @@ class Plan:
     def file(self, p):
         """A path from config.py: relative paths are relative to config.py's folder."""
         return p if os.path.isabs(p) else os.path.join(self.folder, p)
+
+    def shown(self, p):
+        """How the products name a file or folder of config.py (base.shown_path): never by its place on this computer."""
+        return shown_path(self.file(p), self.folder)
 
     def _check(self):
         """Every check that needs no slide map. Returns the problems, each with its config.py line; nothing is raised here, so
@@ -627,12 +646,14 @@ class Plan:
         """Check every slide number against the deck (a slidemap.SlideMap) and derive what depends on the slides: chapters, each
         topic's chapter, the tags, and the box of each note's target. Returns self; raises one UserError with every problem."""
         self.n = smap.n
-        chapters = sorted(((str(t), int(p)) for t, p in self.chapters_given or smap.outline or []), key=lambda c: c[1])
+        chapters = _distinct(sorted(((one_line(str(t)), int(p)) for t, p in self.chapters_given or smap.outline or []), key=lambda c: c[1]))
         out = self._check_slides() + self._resolve_notes(smap)
         if not chapters:
             out.append('the deck has no bookmarks and config.py sets no CHAPTERS: run scan.py slides ... --chapters and set CHAPTERS = [(title, first slide), ...]')
         out += [f'CHAPTERS: {t!r} starts at slide {p}, outside the deck' for t, p in chapters if not self._in_deck(p)]
         titles = {t for t, _ in chapters}
+        for t in self.topics.values():
+            t.chapter = one_line(t.chapter) if isinstance(t.chapter, str) else t.chapter
         out += [f'{t.where}: topic {t.key!r}: chapter {t.chapter!r} is not one of the chapters' for t in self.topics.values() if t.chapter is not None and t.chapter not in titles]
         if out:
             _fail('the plan does not fit the slides', out)

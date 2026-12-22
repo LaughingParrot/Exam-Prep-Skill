@@ -14,7 +14,7 @@ SLIDES = 'slides.pdf'                          # required: the lecture slides
 WORK = 'work'                                  # the folder scan.py wrote (default 'work')
 OUTPUT_PDF = '<Course> study slides.pdf'       # default 'Study slides.pdf'; a plain file name ending in .pdf
 OUTPUT_INDEX = '<Course> question index.xlsx'  # default 'Question index.xlsx'; a plain file name ending in .xlsx
-CHAPTERS = [('<chapter title>', 1), ('<chapter title>', 23)]   # only when the agreed chapters differ from the top-level bookmarks
+CHAPTERS = [('<chapter title>', 1), ('<chapter title>', 23)]   # only when the agreed chapters differ from the top-level bookmarks; a repeated title gets its slide number: 'Summary (slide 23)'
 
 # ---- sources, topics, questions, notes (in this order)
 source(...)

@@ -9,7 +9,9 @@ import subprocess
 import tempfile
 import unittest
 
-from fixture import ROOT, SCRIPTS, SKILL, make_course, put, run
+from openpyxl import load_workbook
+
+from fixture import CONFIG, ROOT, SCRIPTS, SKILL, make_course, put, run
 
 MODULES = {os.path.splitext(os.path.basename(p))[0]: p for p in glob.glob(os.path.join(SCRIPTS, '*.py'))}
 TEXT = ('.py', '.md', '.txt', '.json', '.yml', '.sh', '')
@@ -145,6 +147,37 @@ class Products(unittest.TestCase):
                 records.append(json.loads(text))
             self.assertEqual(records[0]['products'], records[1]['products'])
             self.assertEqual(records[0]['inputs'], records[1]['inputs'])
+
+    def build(self, folder, change):
+        """Build the course in folder with change(CONFIG) as its config.py. Returns (build.json as text, the workbook)."""
+        make_course(folder)
+        put(folder, 'config.py', change(CONFIG))
+        run(folder, 'scan.py', 'slides', 'deck.pdf', 'work')
+        result = run(folder, 'build.py', 'config.py', 'out')
+        self.assertIn(result.outcome, ('clean', 'warn:not-typed'), result.output)
+        return read(os.path.join(folder, 'out', 'build.json')), load_workbook(os.path.join(folder, 'out', 'Question index.xlsx'))
+
+    def test_products_do_not_say_where_the_files_are(self):
+        """Not even when config.py names a source by its full path and a warning is about the work folder."""
+        with tempfile.TemporaryDirectory(prefix='exam-prep-tests-') as tmp:
+            quiz = os.path.join(tmp, 'quiz.pdf').replace(os.sep, '/')
+            record, book = self.build(tmp, lambda c: c.replace("'quiz.pdf'", repr(quiz)))
+            self.assertIn('not-typed', record)
+            cells = [str(cell.value) for sheet in book for row in sheet.iter_rows() for cell in row]
+            for text in [record] + cells:
+                self.assertNotIn(os.path.basename(tmp), text)
+
+    def test_index_with_awkward_chapter_titles(self):
+        """Two chapters with one title are counted apart; a title is text, not a formula, and gives a sheet name Excel accepts."""
+        with tempfile.TemporaryDirectory(prefix='exam-prep-tests-') as tmp:
+            twice, odd = os.path.join(tmp, 'twice'), os.path.join(tmp, 'odd')
+            _, book = self.build(twice, lambda c: c + "CHAPTERS = [('Summary', 1), ('Summary', 5)]\n")
+            rows = list(book['Chapters'].iter_rows(min_row=2, max_row=3, values_only=True))
+            self.assertEqual([r[0] for r in rows], ['Summary', 'Summary (slide 5)'])
+            self.assertEqual(sum(r[4] for r in rows), 1)
+            _, book = self.build(odd, lambda c: c + "CHAPTERS = [('=1+1', 1), ('History', 5)]\n")
+            self.assertEqual(book['Chapters']['A2'].data_type, 's')
+            self.assertNotIn('history', [name.casefold() for name in book.sheetnames])
 
 
 if __name__ == '__main__':

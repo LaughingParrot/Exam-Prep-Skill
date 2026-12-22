@@ -17,6 +17,7 @@ import zipfile
 from itertools import groupby
 
 from openpyxl import Workbook
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Alignment, Font, PatternFill
 
 from base import pages_text, range_text
@@ -65,12 +66,12 @@ class IndexWorkbook:
         return place.used * self.plan.sources[place.source].weight
 
     def _sheet(self, title, columns):
-        """A new sheet with a bold, frozen header row. columns = [(heading, width)]; the title is made a valid, unused sheet name."""
-        name = re.sub(r'[:\\/?*\[\]]', '-', title)[:31].strip() or 'Sheet'
-        k = 2
-        while name in self.wb.sheetnames:
-            name = f'{name[:27]} ({k})'
-            k += 1
+        """A new sheet with a bold, frozen header row. columns = [(heading, width)]; the title is made a valid, unused sheet name
+        (Excel ignores case, keeps 'History' for itself, and allows 31 characters and no quote at either end)."""
+        name = wanted = re.sub(r'[:\\/?*\[\]]', '-', title)[:31].strip(" '") or 'Sheet'
+        taken, k = {'history'} | {n.casefold() for n in self.wb.sheetnames}, 2
+        while name.casefold() in taken:
+            name, k = f'{wanted[:26]} ({k})', k + 1
         ws = self.wb.create_sheet(name)
         ws.append([heading for heading, _ in columns])
         for i, (cell, (_, width)) in enumerate(zip(ws[1], columns), 1):
@@ -78,6 +79,19 @@ class IndexWorkbook:
             ws.column_dimensions[ws.cell(1, i).column_letter].width = width
         ws.freeze_panes = 'A2'
         return ws
+
+    @staticmethod
+    def _row(ws, values):
+        """Append a row of data: a text is stored as text, even one that starts with = like a formula or holds a character that
+        Excel does not allow."""
+        ws.append([ILLEGAL_CHARACTERS_RE.sub(' ', v) if isinstance(v, str) else v for v in values])
+        for cell in ws[ws.max_row]:
+            if cell.data_type == 'f':
+                cell.data_type = 's'
+
+    def _file(self, f):
+        """A source's file as the workbook names it (Plan.shown)."""
+        return self.plan.shown(f)
 
     def _stats(self, questions):
         """(places asked, marks, share of all marks, recent-weighted share, ids of the sources asked in) of some questions."""
@@ -104,7 +118,7 @@ class IndexWorkbook:
         if q.by == 'ai':
             return 'Not answered in any source', 'Solved by AI*'
         s = self.plan.sources[q.answer.source]
-        return f'{s.answers} {pages_text(q.answer.pages)}', 'Key + AI-completed steps*' if q.by == 'key+ai' else 'Official answer'
+        return f'{self._file(s.answers)} {pages_text(q.answer.pages)}', 'Key + AI-completed steps*' if q.by == 'key+ai' else 'Official answer'
 
     def _solve_labels(self, q):
         """'<first label> to <last label>' of a question's solve pages."""
@@ -122,7 +136,7 @@ class IndexWorkbook:
         for (title, first), last in zip(plan.chapters, ends):
             n, marks, share, recent, used = self._stats([q for q in plan.questions if self._chapter(q) == title])
             tags = [plan.tags[p] for p in range(first, last + 1)]
-            ws.append([title, f'{first}-{last}', n, marks, share, recent, len(used), _priority(100 * recent, True), self.layout['chapter_page'][title],
+            self._row(ws, [title, f'{first}-{last}', n, marks, share, recent, len(used), _priority(100 * recent, True), self.layout['chapter_page'][title],
                        ' / '.join(str(tags.count(t)) for t in SLIDE_TAGS)])
         end = ws.max_row
         ws.append(['Total', None, f'=SUM(C2:C{end})', f'=SUM(D2:D{end})', f'=SUM(E2:E{end})', f'=SUM(F2:F{end})'])
@@ -144,7 +158,7 @@ class IndexWorkbook:
             rows.append([t.name, t.chapter, self._topic_slides(t), len(asked), n, marks, share, recent, len(used), newest.name, _priority(100 * recent, False),
                          at.get('label', 'after its slides'), at.get('page', '')])
         for row in sorted(rows, key=lambda r: -r[7]):
-            ws.append(row)
+            self._row(ws, row)
         _percent(ws, 'GH')
 
     def chapter(self, title):
@@ -157,8 +171,8 @@ class IndexWorkbook:
         for q in asked:
             source, kind = self._answer(q)
             at = self.layout['question'][q.id]
-            ws.append([q.id, self.plan.topics[q.topic].name, self._slides_to_read(q), len(q.places),
-                       '\n'.join(f'{srcs[p.source].name} {p.shown} ({srcs[p.source].file} p.{p.page})' for p in q.places), q.total, source, kind,
+            self._row(ws, [q.id, self.plan.topics[q.topic].name, self._slides_to_read(q), len(q.places),
+                       '\n'.join(f'{srcs[p.source].name} {p.shown} ({self._file(srcs[p.source].file)} p.{p.page})' for p in q.places), q.total, source, kind,
                        self._solve_labels(q), f"{at['first']}-{at['last']}"])
             ws.cell(ws.max_row, 5).alignment = Alignment(wrap_text=True, vertical='top')
         ws.append([None, None, None, None, 'Total', f'=SUM(F2:F{ws.max_row})'])
@@ -170,7 +184,7 @@ class IndexWorkbook:
                                     ('Marks estimated', 14), ('Marks used', 11), ('Source weight', 12), ('Solve pages', 18)])
         for q, p in sorted(self.places, key=lambda qp: (srcs[qp[1].source].rank, qp[1].page, qp[0].id)):
             s = srcs[p.source]
-            ws.append([q.id, self._chapter(q), self.plan.topics[q.topic].name, s.name, s.file, p.shown, p.page, p.marks, p.size, p.estimate, p.used, s.weight, self._solve_labels(q)])
+            self._row(ws, [q.id, self._chapter(q), self.plan.topics[q.topic].name, s.name, self._file(s.file), p.shown, p.page, p.marks, p.size, p.estimate, p.used, s.weight, self._solve_labels(q)])
 
     def sources(self):
         """Every source: what it is, its weight and why, its answers, and its marks checked against the total it states."""
@@ -180,7 +194,7 @@ class IndexWorkbook:
             mine = self.plan.places_of(s.id)
             marks = stated(mine)
             check = '' if s.total is None else ('adds up' if abs(marks - s.total) < 0.01 else f'differs by {marks - s.total:+g}')
-            ws.append([s.id, s.name, s.title, s.file, s.kind, s.date, 'yes' if s.for_course else 'no', s.weight, s.basis, s.answers if s.key else '(same file)',
+            self._row(ws, [s.id, s.name, s.title, self._file(s.file), s.kind, s.date, 'yes' if s.for_course else 'no', s.weight, s.basis, self._file(s.answers) if s.key else '(same file)',
                        len(mine), marks, s.total, check, s.unsure])
 
     def marks_scale(self):

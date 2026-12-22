@@ -5,7 +5,7 @@ Imports run only upward in this table (a module uses the ones above it); there a
 
 | Module | Responsibility | Public interface |
 |---|---|---|
-| `base.py` | User errors, verification reports, atomic writes, staging, hashing, page images and ink, page-number text. | `UserError`, `cli`, `Report` of `Finding`s, `status`, `pdf_pages`, `atomic_write`, `save_json`, `load_json`, `save_image`, `file_hash`, `Staging`, `page_image`, `PageImages`, `render_page`, `ink_mask`, `ink_share`, `page_range`, `range_text`, `pages_text`, `chapter_of`, `natural` |
+| `base.py` | User errors, verification reports, atomic writes, staging, hashing, page images and ink, page-number text. | `UserError`, `cli`, `Report` of `Finding`s, `status`, `pdf_pages`, `atomic_write`, `save_json`, `load_json`, `save_image`, `file_hash`, `shown_path`, `Staging`, `page_image`, `PageImages`, `render_page`, `ink_mask`, `ink_share`, `page_range`, `range_text`, `pages_text`, `chapter_of`, `one_line`, `natural` |
 | `reading.py` | What reading a slide and reading a document share: words of any script, word gaps, unreadable characters, figures, blank pages, the shape of a readings file. | `words`, `normal`, `run_together`, `word_gap`, `symbol_decoded`, `garbled`, `area`, `has_figure`, `is_blank`, `check_readings` |
 | `typeset.py` | Fonts with fallback (PDF standard fonts, then ZapfDingbats, STIX, then a font installed on the machine) and LaTeX equations. | `styled`, `family_of`, `style_of`, `width`, `draw`, `markup`, `literal`, `rise`, `depth`, `MISSING`, `UNSHAPED` |
 | `looks.py` | Templates: what an inserted slide looks like, measured from the deck or registered by hand. Colours. | `register_template`, `sized`, `from_map`, `describe`, `TEMPLATES`, `col`, `hexstr`, `luminance`, `readable` |

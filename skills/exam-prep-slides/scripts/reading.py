@@ -148,7 +148,7 @@ def check_readings(reads, where, unit, count, allowed):
     for key, r in reads.items():
         if key == 'accept':
             continue
-        if not key.isdigit() or not 1 <= int(key) <= count:
+        if not key.isdecimal() or not 1 <= int(key) <= count:
             raise UserError(f'{where}: {key!r} is not a {unit} number of this file (1-{count})')
 
         def bad(msg, key=key):

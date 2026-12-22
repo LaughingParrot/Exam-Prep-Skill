@@ -356,7 +356,7 @@ class SlideMap:
     def _lines(r, w, h, bad):
         """The reading's lines as map lines. A line without a box gets an even stack and approx=True (no position)."""
         given = list(r.get('lines') or [])
-        if r.get('title') and not any(ln.get('role') == 'title' for ln in given):
+        if r.get('title') and not any(isinstance(ln, dict) and ln.get('role') == 'title' for ln in given):
             given.insert(0, dict(text=r['title'], role='title'))
         lines, row = [], 0
         for ln in given:

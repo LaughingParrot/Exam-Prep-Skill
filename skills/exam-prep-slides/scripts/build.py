@@ -38,7 +38,7 @@ import index
 import looks
 import plan as planning
 import typeset as ts
-from base import Report, Staging, UserError, chapter_of, cli, file_hash, load_json, pages_text, range_text, save_json, status
+from base import Report, Staging, UserError, chapter_of, cli, file_hash, load_json, one_line, pages_text, range_text, save_json, shown_path, status
 from diagram import Diagram
 from elements import Note, Table, Text, walk
 from notes import draw as draw_note, place as place_note, text_size as note_size
@@ -64,12 +64,13 @@ def _declared_at(where):
 # ---------------------------------------------------------------------------------------------------- labels and footers
 
 def asked(plan, p):
-    """Where a place is, in a few words: 'Tutorial 3, Q2', '24-25 Final, Q7(b)', 'Slide 32'."""
+    """Where a place is, in a few words: 'Tutorial 3, Q2', 'Final 2024, Q7(b)', 'Slide 32'. The
+    name and the label are escaped (typeset.literal): they are shown as typed, whatever characters they hold."""
     s = plan.sources[p.source]
     if s.kind == 'slides':
         plain = p.label.strip().lower() in (str(p.page), f'slide {p.page}', f'p.{p.page}')
-        return f'Slide {p.page}' + ('' if plain else f', {p.shown}')
-    return f'{s.name}, {p.shown}'
+        return f'Slide {p.page}' + ('' if plain else f', {ts.literal(p.shown)}')
+    return ts.literal(f'{s.name}, {p.shown}')
 
 
 def marks_of(p):
@@ -100,7 +101,7 @@ def footer(plan, q):
 
     def where(p):
         s = plan.sources[p.source]
-        file = '' if s.name == s.stem or s.kind == 'slides' else f' – {os.path.basename(s.file)}'
+        file = '' if s.name == s.stem or s.kind == 'slides' else f' – {ts.literal(os.path.basename(s.file))}'
         return f'{asked(plan, p)}{(f" [{p.marks:g} m]" if p.marks is not None else "")}{file} p.{p.page}' if s.kind != 'slides' else asked(plan, p)
 
     places = [where(p) for p in q.places]
@@ -111,7 +112,7 @@ def footer(plan, q):
         answer = 'Answer: solved by AI*'
     else:
         s = plan.sources[q.answer.source]
-        answer = f'Answer: {os.path.splitext(os.path.basename(s.answers))[0]} {pages_text(q.answer.pages)}' + (' + AI-completed steps*' if q.by == 'key+ai' else '')
+        answer = f'Answer: {ts.literal(os.path.splitext(os.path.basename(s.answers))[0])} {pages_text(q.answer.pages)}' + (' + AI-completed steps*' if q.by == 'key+ai' else '')
     return [f'{question}   |   {answer}'] if len(question) + len(answer) <= FOOTER_CHARS else [question, answer]
 
 
@@ -216,7 +217,7 @@ class Drawing:
         if marks:
             share = 100 * marks / stated(p for q in plan.questions for p in q.places)
             parts.append(f'<b>{marks:g}</b> mark{"" if marks == 1 else "s"} ({share:.1f}% of all stated marks)')
-        parts.append(f'latest: <b>{plan.sources[used[0]].name}</b>')
+        parts.append(f'latest: <b>{ts.literal(plan.sources[used[0]].name)}</b>')
         rows, spans = [['Asked in', 'Times', 'Marks', 'Answer']], {}
         for q in tq:
             first = len(rows)
@@ -417,7 +418,7 @@ def all_bookmarks(reader):
                 walk(b)
             else:
                 try:
-                    out.append((b.title, reader.get_destination_page_number(b) + 1))
+                    out.append((one_line(b.title), reader.get_destination_page_number(b) + 1))
                 except Exception:
                     pass
 
@@ -506,13 +507,13 @@ def _verify_sources(rep, plan):
         for f in sorted(filter(None, {s.file, s.key})):
             typed = typed_path(plan.work, f)
             if not os.path.exists(typed):
-                rep.add('warn', None, 'not-typed', f'{f} has no typed version: run scan.py docs {plan.work} ... with it')
+                rep.add('warn', None, 'not-typed', f'{plan.shown(f)} has no typed version: run scan.py docs {plan.shown(plan.work)} ... with it')
                 continue
             d = load_json(typed, 'typed version')
             if d.get('hash') != file_hash(plan.file(f)):
-                rep.add('warn', None, 'typed-stale', f'{f} changed after it was typed: run scan.py docs again')
+                rep.add('warn', None, 'typed-stale', f'{plan.shown(f)} changed after it was typed: run scan.py docs again')
             elif not d.get('complete'):
-                rep.add('warn', None, 'typed-incomplete', f'{f} has pages that are not typed yet: finish scan.py docs')
+                rep.add('warn', None, 'typed-incomplete', f'{plan.shown(f)} has pages that are not typed yet: finish scan.py docs')
 
 
 def _draws(elements):
@@ -560,7 +561,7 @@ def _input_files(plan):
     if os.path.isdir(typed):
         readings += [os.path.join(typed, f) for f in sorted(os.listdir(typed)) if f.endswith('_reads.json')]
     for path in readings:
-        files[_shown_path(path, plan.work)] = path
+        files[shown_path(path, plan.work)] = path
     return files
 
 
@@ -568,16 +569,7 @@ def _inputs(plan):
     """{role: dict(path, sha256_16)} of every file the build read: config.py, the slides, sources, answers and readings. Paths are
     relative to config.py's folder (a file elsewhere by its name only), so build.json says nothing about the computer it was made on."""
     files = _input_files(plan)
-    return {k: dict(path=_shown_path(v, plan.folder), sha256_16=file_hash(v)) for k, v in files.items() if os.path.exists(v)}
-
-
-def _shown_path(path, folder):
-    """path relative to folder with forward slashes; only the file name when it lies outside folder."""
-    try:
-        rel = os.path.relpath(path, folder)
-    except ValueError:                                   # another drive on Windows
-        return os.path.basename(path)
-    return os.path.basename(path) if rel.startswith('..') else rel.replace(os.sep, '/')
+    return {k: dict(path=plan.shown(v), sha256_16=file_hash(v)) for k, v in files.items() if os.path.exists(v)}
 
 
 def rehearse(plan, smap):
