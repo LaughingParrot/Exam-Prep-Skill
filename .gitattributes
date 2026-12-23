@@ -1,3 +1,5 @@
+# Text is stored and checked out with LF on every system
+* text=auto eol=lf
 # Generated PDFs can be plain ASCII: never convert their line endings
 *.pdf binary
 *.png binary

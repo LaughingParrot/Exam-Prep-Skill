@@ -1,0 +1,42 @@
+name: Bug report
+description: Something in the study kit came out wrong, or a script failed
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This page is public. Leave out names, e-mail addresses, IDs, course codes and file names, and don't attach copyrighted slides or papers: a small invented example says more.
+        The skill can write this report for you: ask it to "prepare feedback for GitHub".
+  - type: textarea
+    id: what
+    attributes:
+      label: What went wrong
+      placeholder: Overlapping text, a wrong tag, a missing bookmark, a wrong share of marks ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What would have been right
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to see it
+      description: The kind of slide, question or file, and what you asked for.
+  - type: input
+    id: where
+    attributes:
+      label: Where the skill ran
+      placeholder: Claude, Claude Code, ChatGPT, Gemini ...
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: The counts and warning codes the skill prints, or the error message. Remove folders and names.
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy
+      options:
+        - label: I have removed personal data and material I may not share.
+          required: true

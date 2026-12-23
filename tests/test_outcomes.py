@@ -1,5 +1,6 @@
-"""Every way a run can go wrong, end to end: each case breaks one thing in a copy of the course, runs the scripts, and checks the
-outcome (fixture.Result). No case may end in a traceback. The cases run in parallel."""
+"""Every way a run can go wrong, end to end: each case breaks one thing in a copy of the course, runs the scripts, and
+checks the outcome (fixture.Result). No case may end in a traceback. The cases run in parallel."""
+
 import os
 import shutil
 import tempfile
@@ -17,10 +18,10 @@ CASES = []
 
 def case(name, expected, *steps, add='', swap=None, files=None, change=None, scanned=True):
     """Declare a case.
-      steps    the commands to run; the last one's outcome counts (default: build)
-      add      lines added to config.py           swap     (old, new) text in config.py
-      files    {name: content} to write           change   function(folder) for anything else
-      scanned  start from a folder in which both scans are done already"""
+    steps    the commands to run; the last one's outcome counts (default: build)
+    add      lines added to config.py           swap     (old, new) text in config.py
+    files    {name: content} to write           change   function(folder) for anything else
+    scanned  start from a folder in which both scans are done already"""
     CASES.append((name, expected, steps or (BUILD,), add, swap, files or {}, change, scanned))
 
 
@@ -65,31 +66,65 @@ case('output name without extension', 'error', add="OUTPUT_PDF = 'study'")
 case('two outputs with one name', 'error', add="OUTPUT_PDF = 'x.pdf'\nOUTPUT_INDEX = 'x.pdf'")
 
 case('date that can be read two ways', 'error', add="source('w', 'quiz.pdf', 'exam', name='W', date='6/10/2023')")
-case('date that the other dates explain', 'clean', add="source('w', 'quiz.pdf', 'exam', name='W', date='6/10/2023')\nsource('v', 'quiz.pdf', 'exam', name='V', date='18/02/2023')")
+case(
+    'date that the other dates explain',
+    'clean',
+    add=(
+        "source('w', 'quiz.pdf', 'exam', name='W', date='6/10/2023')\nsource('v', 'quiz.pdf', 'exam', name='V', "
+        "date='18/02/2023')"
+    ),
+)
 
 # ---- config.py: content
 case('unclosed markup', 'error', swap=(RATE, "[T('<b>Give the rate law of"))
 case('unclosed markup, found by --check', 'error', CHECK, swap=(RATE, "[T('<b>Give the rate law of"))
 case('LaTeX outside the subset', 'error', swap=(RATE, r"[T(r'$\begin{align} x \end{align}$ Give the rate law of"))
-case('LaTeX outside the subset, found by --check', 'error', CHECK, swap=(RATE, r"[T(r'$\boxed{x}$ Give the rate law of"))
+case(
+    'LaTeX outside the subset, found by --check', 'error', CHECK, swap=(RATE, r"[T(r'$\boxed{x}$ Give the rate law of")
+)
 case('literal < > &', 'clean', swap=(RATE, "[T('If a < b and c > d & e, give the rate law of"))
 case('single dollar sign', 'clean', swap=(RATE, "[T('It costs $5. Give the rate law of"))
-case('emoji', 'clean', swap=(RATE, "[T('\U0001F9EA Give the rate law of"))
-case('very long title', 'clean', add="topic('lt', 'A ' + 'very ' * 60 + 'long name', slides=(3, 3))\nquestion('lt', [At('q23', 'Q7', 1, marks=2)], [T('x')], [T('y')], by='ai')")
+case('emoji', 'clean', swap=(RATE, "[T('\U0001f9ea Give the rate law of"))
+case(
+    'very long title',
+    'clean',
+    add=(
+        "topic('lt', 'A ' + 'very ' * 60 + 'long name', slides=(3, 3))\nquestion('lt', [At('q23', 'Q7', 1, marks=2)], "
+        "[T('x')], [T('y')], by='ai')"
+    ),
+)
 case('element taller than a slide', 'clean', add=asked("[Columns([T('word ' * 900)], [T('y')])]"))
 case('table: short and long rows', 'clean', add=asked("[Table([['a', 'b', 'c'], ['1'], ['1', '2', '3', '4']])]"))
-case('table: long cells', 'clean', add=asked("[Table([['a', 'b'], ['long words here ' * 12, 'and more of them ' * 9]])]"))
+case(
+    'table: long cells', 'clean', add=asked("[Table([['a', 'b'], ['long words here ' * 12, 'and more of them ' * 9]])]")
+)
 case('table row taller than a slide', 'clean', add=asked("[Table([['a', 'b'], ['cell ' * 900, 'z'], ['end', 'y']])]"))
-case('diagram taller than a slide', 'warn:shrunk', add=asked("[Diagram({'a': dict(at=(0.5, 0.1)), 'b': dict(at=(0.5, 0.9))}, h=1500)]"))
+case(
+    'diagram taller than a slide',
+    'warn:shrunk',
+    add=asked("[Diagram({'a': dict(at=(0.5, 0.1)), 'b': dict(at=(0.5, 0.9))}, h=1500)]"),
+)
 case('table: empty', 'error', add=asked('[Table([])]'))
 case('table: widths as ratios', 'error', add=asked("[Table([['a', 'b'], ['1', '2']], colw=[1, 3])]"))
 case('table: span outside', 'error', add=asked("[Table([['a', 'b'], ['1', '2']], spans={(1, 1): (3, 3)})]"))
 case('table: fill outside', 'error', add=asked("[Table([['a', 'b']], fills={(5, 0): '#FF0000'})]"))
-case('diagram: laid out by itself', 'clean', add=asked("[Diagram({'p': dict(start='left'), 'q': {}, 'r': dict(double=True)}, [('p', 'q', '0'), ('q', 'p', '1'), ('q', 'q', '0'), ('q', 'r', '1')])]"))
+case(
+    'diagram: laid out by itself',
+    'clean',
+    add=asked(
+        "[Diagram({'p': dict(start='left'), 'q': {}, 'r': dict(double=True)}, [('p', 'q', '0'), ('q', 'p', '1'), "
+        "('q', 'q', '0'), ('q', 'r', '1')])]"
+    ),
+)
 case('diagram: edge to nowhere', 'error', add=asked("[Diagram({'a': dict(at=(0.2, 0.5))}, [('a', 'zz')])]"))
 case('diagram: node outside', 'error', add=asked("[Diagram({'a': dict(at=(1.7, 0.5))}, [])]"))
 case('diagram: unknown shape', 'error', add=asked("[Diagram({'a': dict(at=(0.5, 0.5), shape='star')})]"))
-case('diagram: overlapping nodes, found by --check', 'error', CHECK, add=asked("[Diagram({'a': dict(at=(0.5, 0.5), text='A'), 'b': dict(at=(0.5, 0.5), text='B')})]"))
+case(
+    'diagram: overlapping nodes, found by --check',
+    'error',
+    CHECK,
+    add=asked("[Diagram({'a': dict(at=(0.5, 0.5), text='A'), 'b': dict(at=(0.5, 0.5), text='B')})]"),
+)
 
 # ---- the deck
 case('deck damaged', 'error', SLIDES, files={'deck.pdf': b'%PDF-1.4 garbage garbage'})
@@ -97,7 +132,13 @@ case('deck empty', 'error', SLIDES, files={'deck.pdf': b''})
 case('deck is a picture file', 'error', SLIDES, files={'deck.pdf': b'\x89PNG\r\n\x1a\n' + b'0' * 100})
 case('deck missing', 'error', SLIDES, change=lambda d: os.remove(os.path.join(d, 'deck.pdf')))
 case('deck locked', 'error', SLIDES, change=lambda d: rewrite_deck(d, lambda w: w.encrypt('secret')))
-case('deck with an owner password only', 'clean', SLIDES, BUILD, change=lambda d: rewrite_deck(d, lambda w: w.encrypt('', 'owner')))
+case(
+    'deck with an owner password only',
+    'clean',
+    SLIDES,
+    BUILD,
+    change=lambda d: rewrite_deck(d, lambda w: w.encrypt('', 'owner')),
+)
 case('blank slide', 'clean', change=lambda d: rewrite_deck(d, lambda w: w.add_blank_page(720, 540)))
 
 
@@ -113,24 +154,55 @@ case('slide without text', 'warn:unread-slides', change=add_picture_slide)
 case('slide readings: not JSON', 'error', SLIDES, files={'work/slide_reads.json': '{"3": {"title": "x",}'})
 case('slide readings: not an object', 'error', SLIDES, files={'work/slide_reads.json': '[1, 2]'})
 case('slide readings: lines not a list', 'error', SLIDES, files={'work/slide_reads.json': '{"3": {"lines": "text"}}'})
-case('slide readings: a line that is text', 'error', SLIDES, files={'work/slide_reads.json': '{"3": {"title": "x", "lines": ["text"]}}'})
-case('slide readings: slide number as superscript', 'error', SLIDES, files={'work/slide_reads.json': '{"\u00b2": {"title": "x"}}'})
+case(
+    'slide readings: a line that is text',
+    'error',
+    SLIDES,
+    files={'work/slide_reads.json': '{"3": {"title": "x", "lines": ["text"]}}'},
+)
+case(
+    'slide readings: slide number as superscript',
+    'error',
+    SLIDES,
+    files={'work/slide_reads.json': '{"\u00b2": {"title": "x"}}'},
+)
 case('slide readings: no such slide', 'error', SLIDES, files={'work/slide_reads.json': '{"99": {"title": "x"}}'})
-case('slide readings: slide not a number', 'error', SLIDES, files={'work/slide_reads.json': '{"three": {"title": "x"}}'})
-case('slide readings: checked not true or false', 'error', SLIDES, files={'work/slide_reads.json': '{"3": {"checked": "yes"}}'})
-case('slide readings: box outside', 'error', SLIDES, files={'work/slide_reads.json': '{"3": {"lines": [{"text": "T", "role": "title", "box": [0.1, 0.1, 3, 0.2]}]}}'})
-case('slide readings: unknown role', 'error', SLIDES, files={'work/slide_reads.json': '{"3": {"lines": [{"text": "T", "role": "banner", "box": [0.1, 0.1, 0.3, 0.2]}]}}'})
+case(
+    'slide readings: slide not a number', 'error', SLIDES, files={'work/slide_reads.json': '{"three": {"title": "x"}}'}
+)
+case(
+    'slide readings: checked not true or false',
+    'error',
+    SLIDES,
+    files={'work/slide_reads.json': '{"3": {"checked": "yes"}}'},
+)
+case(
+    'slide readings: box outside',
+    'error',
+    SLIDES,
+    files={'work/slide_reads.json': '{"3": {"lines": [{"text": "T", "role": "title", "box": [0.1, 0.1, 3, 0.2]}]}}'},
+)
+case(
+    'slide readings: unknown role',
+    'error',
+    SLIDES,
+    files={'work/slide_reads.json': '{"3": {"lines": [{"text": "T", "role": "banner", "box": [0.1, 0.1, 0.3, 0.2]}]}}'},
+)
 case('page readings: not an object', 'error', DOCS, files={'work/typed/quiz_reads.json': '[1, 2]'})
 case('page readings: entry not an object', 'error', DOCS, files={'work/typed/quiz_reads.json': '{"1": "text"}'})
 
 # ---- question documents
-PROSE = ['Q1. Explain in your own words how the position of an equilibrium depends on the temperature of the mixture',
-         'Q2. Describe an experiment that measures the rate of a reaction and say which quantities are recorded',
-         'Q3. Compare the half life of a first order reaction with that of a second order reaction in a table',
-         'Q4. State the assumptions behind the collision model and give one observation that supports each of them']
-CHINESE = ['第一题：请说明温度变化怎样影响化学平衡的位置并举出一个工业生产中的例子',
-           '第二题：请设计一个测量反应速率的实验并写出需要记录的所有物理量和它们的单位',
-           '第三题：比较一级反应和二级反应的半衰期并说明它们与初始浓度之间的关系']
+PROSE = [
+    'Q1. Explain in your own words how the position of an equilibrium depends on the temperature of the mixture',
+    'Q2. Describe an experiment that measures the rate of a reaction and say which quantities are recorded',
+    'Q3. Compare the half life of a first order reaction with that of a second order reaction in a table',
+    'Q4. State the assumptions behind the collision model and give one observation that supports each of them',
+]
+CHINESE = [
+    '第一题：请说明温度变化怎样影响化学平衡的位置并举出一个工业生产中的例子',
+    '第二题：请设计一个测量反应速率的实验并写出需要记录的所有物理量和它们的单位',
+    '第三题：比较一级反应和二级反应的半衰期并说明它们与初始浓度之间的关系',
+]
 
 
 def quiz(name, expected, lines, reads=None, **how):
@@ -147,14 +219,46 @@ quiz('OCR layer, accepted', 'clean', PROSE, scan=True, reads='{"1": {"checked": 
 quiz('no space characters, clear gaps', 'clean', PROSE, gap=0.25)
 quiz('no gaps between words', 'warn:spacing', PROSE, gap=0.0)
 quiz('Chinese has no gaps', 'clean', CHINESE, gap=0.0, font='STSong-Light')
-quiz('marks reach the total', 'clean', ['Mid-term test        MM: 8', 'Q1 [4] Define the rate of a reaction and give its unit.', 'Q2 [4] Define the order of a reaction and give an example.'])
-quiz('marks miss the total', 'warn:marks-total', ['Mid-term test        M.M. 10', 'Q1 [4] Define the rate of a reaction and give its unit.', 'Q2 [4] Define the order of a reaction and give an example.'])
-quiz('question number missing', 'warn:q-gap', ['Q1. Define the rate of a reaction and give its unit.', 'Q3. Define the order of a reaction and give an example.'])
-quiz('a name such as q0 is not a question', 'clean', ['Q1. Define the charges q1 and q2 in the figure of the lecture.', 'q0 is the charge at the origin and q2 the one on the right.', 'Q2. Find the force between them.'])
+quiz(
+    'marks reach the total',
+    'clean',
+    [
+        'Mid-term test        MM: 8',
+        'Q1 [4] Define the rate of a reaction and give its unit.',
+        'Q2 [4] Define the order of a reaction and give an example.',
+    ],
+)
+quiz(
+    'marks miss the total',
+    'warn:marks-total',
+    [
+        'Mid-term test        M.M. 10',
+        'Q1 [4] Define the rate of a reaction and give its unit.',
+        'Q2 [4] Define the order of a reaction and give an example.',
+    ],
+)
+quiz(
+    'question number missing',
+    'warn:q-gap',
+    ['Q1. Define the rate of a reaction and give its unit.', 'Q3. Define the order of a reaction and give an example.'],
+)
+quiz(
+    'a name such as q0 is not a question',
+    'clean',
+    [
+        'Q1. Define the charges q1 and q2 in the figure of the lecture.',
+        'q0 is the charge at the origin and q2 the one on the right.',
+        'Q2. Find the force between them.',
+    ],
+)
 
 # ---- building
 case('nothing scanned yet', 'warn:not-typed', scanned=False)
-case('source changed after its scan', 'warn:typed-stale', files={'quiz.pdf': document(['Quiz 1 (2023) CHANGED', 'Q1 changed', 'Q2 changed'])})
+case(
+    'source changed after its scan',
+    'warn:typed-stale',
+    files={'quiz.pdf': document(['Quiz 1 (2023) CHANGED', 'Q1 changed', 'Q2 changed'])},
+)
 case('output folder is the work folder', 'clean', ('build.py', 'config.py', 'work'))
 case('output folder is the course folder', 'clean', ('build.py', 'config.py', '.'))
 case('build twice', 'clean', BUILD, BUILD)
@@ -190,7 +294,9 @@ class Outcomes(unittest.TestCase):
                 results = list(pool.map(result, range(len(CASES))))
         for (name, expected, *_), got in zip(CASES, results):
             with self.subTest(name):
-                self.assertTrue(got.matches(expected), f'{name}: expected {expected}, got {got.outcome}\n{got.output[-1500:]}')
+                self.assertTrue(
+                    got.matches(expected), f'{name}: expected {expected}, got {got.outcome}\n{got.output[-1500:]}'
+                )
 
 
 if __name__ == '__main__':

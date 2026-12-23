@@ -1,28 +1,97 @@
 <div align="center">
 
-# Exam Prep Slides: a Claude skill
+# Exam Prep Slides
 
-**Lecture slides + documents with questions + their answers → an exam study kit.**
+**An AI skill that turns lecture slides, past papers and answer keys into one exam study kit.**
 
-Topic weightage, a question index workbook, and a copy of your slides with every question typed and solved right after the slides that teach it. Any subject.
+[![CI](https://github.com/LaughingParrot/Exam-Prep-Skill/actions/workflows/ci.yml/badge.svg)](https://github.com/LaughingParrot/Exam-Prep-Skill/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/LaughingParrot/Exam-Prep-Skill)](https://github.com/LaughingParrot/Exam-Prep-Skill/releases/latest)
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](#requirements)
+[![Agent Skill](https://img.shields.io/badge/Agent%20Skill-SKILL.md-D97757)](skills/exam-prep-slides/SKILL.md)
+[![License: CC BY 4.0](https://img.shields.io/badge/License-CC_BY_4.0-lightgrey.svg)](LICENSE)
 
-[![Claude Skill](https://img.shields.io/badge/Claude-Skill-D97757?logo=anthropic&logoColor=white)](https://support.claude.com/en/articles/12512180-using-skills-in-claude) [![Works with Claude Code](https://img.shields.io/badge/Claude%20Code-compatible-black)](https://docs.claude.com/en/docs/claude-code/overview) [![License: CC BY 4.0](https://img.shields.io/badge/License-CC_BY_4.0-lightgrey.svg)](LICENSE) [![GitHub stars](https://img.shields.io/github/stars/LaughingParrot/Exam-Prep-Skill?style=social)](https://github.com/LaughingParrot/Exam-Prep-Skill/stargazers)
+[**Download the skill (zip)**](https://github.com/LaughingParrot/Exam-Prep-Skill/releases/latest/download/exam-prep-slides.zip) · [Examples](examples) · [Install](#install) · [Use](#use) · [How it works](#how-it-works) · [Limits](#limits) · [Contribute](CONTRIBUTING.md)
 
-[**Download exam-prep-slides.zip**](https://github.com/LaughingParrot/Exam-Prep-Skill/releases/latest/download/exam-prep-slides.zip) · [What you get](#what-you-get) · [Examples](examples) · [Install](#install) · [Usage](#usage) · [Best results](#best-results) · [How it works](#how-it-works) · [Rules](#the-rules-it-follows)
+![A tagged slide, the summary of what was asked, a typed question and its solution](examples/previews/tour.png)
 
 </div>
 
----
+## The problem
 
-## What you give it
+The material for an exam is scattered. The slides teach, but don't say what gets asked. The past papers show what gets asked, but not where it is taught. The answers are in a third pile, often scanned or handwritten. Before any studying starts, somebody has to work out which topics matter, find the slides for each question, notice that three papers ask the same thing, and check the keys.
 
-| Input | Examples |
+This skill does that work and puts the result where you study: **in the slides.** Every question from every paper is typed and solved right after the slides that teach it, every slide says whether the exam needs it, and a workbook shows how many marks each chapter and topic has carried.
+
+## What it does well
+
+- **It counts instead of guessing.** Weights come from a ledger of every place a question was asked, with its marks and date. You can check each number in the workbook.
+- **It never touches your slides.** Each original page is compared with its copy before anything is published. If text, a label or a bookmark is missing, nothing is published.
+- **It is honest about answers.** Official answers stay as written, slips included, with a note beside them. What the AI solved is marked \*. Computed answers are recomputed in Python.
+- **It reads what is really there.** Typed PDFs are read exactly; the AI reads scans, photos and handwriting itself, and automatic checks look for what it missed.
+- **It works for any subject and most languages.** No script knows a subject. The [examples](examples) cover seven subjects in English, French and Chinese.
+- **It tells you what it doubts:** unsure dates, pairings, unreadable marks and suspicious answers are listed at the end.
+
+Where it falls short is in [Limits](#limits).
+
+## See it
+
+| | |
+|---|---|
+| ![A note on an original slide](examples/previews/mathematics-calculus-p14.png) **A note on a slide that skips a step** the exam needs. It covers nothing. | ![A slip in the key](examples/previews/mathematics-calculus-p21.png) **A slip in the official key:** kept as written, with a note that corrects it. |
+| ![Calvin cycle](examples/previews/biology-photosynthesis-p17.png) **Diagrams are redrawn,** in the colours of the deck. | ![Insertion sort trace](examples/previews/computer-science-sorting-p7.png) **Traces and tables** are computed by code, then shown. |
+| ![Free-body diagram](examples/previews/physics-newtons-laws-p16.png) **Numerical answers,** one step to a line. | ![Chinese solution](examples/previews/zhongwen-pythagorean-theorem-p15.png) **Other scripts,** mixed with LaTeX. |
+
+<details>
+<summary>A whole study copy at a glance (calculus, 38 pages from 11 slides)</summary>
+
+![Every page of the calculus study copy](examples/previews/mathematics-calculus.png)
+
+</details>
+
+[`examples/`](examples) holds eight complete runs with their inputs, configs and results.
+
+## Install
+
+The skill is a folder with a [`SKILL.md`](skills/exam-prep-slides/SKILL.md), the open [Agent Skills](https://agentskills.io) format that several assistants read. It needs an assistant that can **run Python on your files**.
+
+| Assistant | How | State |
+|---|---|---|
+| **Claude** (web, desktop, mobile) | 1. Settings → Capabilities: turn on *Code execution and file creation*. 2. *Customize → Skills*: upload the [zip](https://github.com/LaughingParrot/Exam-Prep-Skill/releases/latest/download/exam-prep-slides.zip) and switch it on. [Guide](https://support.claude.com/en/articles/12512180-using-skills-in-claude) | Made for it |
+| **Claude Code** | The commands below | Made for it, tested |
+| **ChatGPT** (Business, Enterprise, Healthcare, Edu) | *Plugins → Plugin Directory → Skills → Add → Upload from your computer*: the zip. The workspace must allow uploads. [Guide](https://help.openai.com/en/articles/20001066) | Same format; not tested by us |
+| **Codex** | Copy the folder to `~/.agents/skills/`. [Guide](https://developers.openai.com/codex/skills) | Same format; not tested by us |
+| **Gemini** (web app) | Unzip, then *Customize → Skills → Create → Upload* and select the folder. [Guide](https://support.google.com/gemini/answer/17094296) | Same format; not tested by us |
+| **Gemini CLI** | `gemini skills install https://github.com/LaughingParrot/Exam-Prep-Skill.git --path skills/exam-prep-slides`. [Guide](https://geminicli.com/docs/cli/skills/) | Same format; not tested by us |
+| **An assistant without skills** | Attach the unzipped folder's files and say "Follow SKILL.md". It still has to run Python. | Last resort |
+
+Menus and plans change; the linked guides are the authority. If you try one that is not tested, [tell us how it went](https://github.com/LaughingParrot/Exam-Prep-Skill/issues/new/choose).
+
+**Claude Code, or any agent that reads a skills folder**
+
+```bash
+git clone https://github.com/LaughingParrot/Exam-Prep-Skill.git
+mkdir -p ~/.claude/skills                       # Codex: ~/.agents/skills
+cp -r Exam-Prep-Skill/skills/exam-prep-slides ~/.claude/skills/
+pip install -r Exam-Prep-Skill/skills/exam-prep-slides/requirements.txt
+```
+
+### Requirements
+
+Python 3.11 or later with [reportlab, pypdf, pdfplumber, openpyxl, Pillow and matplotlib](skills/exam-prep-slides/requirements.txt). Claude's sandbox already has them. No OCR program, no TeX and no fonts are installed.
+
+## Use
+
+Attach the files and ask:
+
+> Here are my lecture slides, the last four years of exam papers with their answer keys, two tutorial sheets and the chapter 7 exercises from the textbook. Use the exam-prep skill: tell me what to study and put the practice questions into the slides.
+
+| Give it | Examples |
 |---|---|
 | **Lecture slides** | One PDF: a PowerPoint export, a scanned handout, any page size or theme |
-| **Sources:** any documents that hold questions | Past exams and quizzes, practice sheets, tutorial sheets, assignments, pages of a textbook |
-| **Answer files**, where they exist | A separate answer key, or answers inside the source itself (worked examples, a sheet with solutions) |
+| **Sources:** any documents that hold questions | Past exams and quizzes, practice and tutorial sheets, assignments, pages of a textbook |
+| **Answer files,** where they exist | A separate key, or answers inside the source itself |
 
-File names don't matter. A file called `scan_0042.pdf` is identified from what it says: its heading, course code, date, question numbering and printed marks. Scans, photos and handwriting are read by Claude directly, without OCR.
+It asks you one thing: **whether the top-level bookmarks are the chapters.** If not, give it the chapter list, or let it propose one. Large courses take a while: the AI reads every page.
 
 ## What you get
 
@@ -74,6 +143,14 @@ Answer: book p.2
 | **Marks scale** | The marks a small, mid or big question stands for when a source states none |
 | **Slide guide** | Runs of KEY / SKIM / SKIP slides |
 
+The *Topics* sheet of the calculus example, shortened:
+
+| Topic | Slides to read | Places asked | Marks | Share of all marks | Recent-weighted share | Solve set |
+|---|---|:-:|:-:|:-:|:-:|---|
+| Rules of differentiation | pp. 5-7 | 6 | 29.5 | 36% | 29% | 7-S1, PDF p. 15 |
+| Integration by parts | p. 8 | 3 | 20.5 | 25% | 22% | 8-S1, PDF p. 28 |
+| Stationary points | p. 7 | 1 | 10 | 12% | 17% | 7-S10, PDF p. 24 |
+
 ### 3. A final reply
 - the chapter weightage table and the topics to study first;
 - **every doubt:**
@@ -82,81 +159,6 @@ Answer: book p.2
   - answers that look wrong;
   - marks it could not read;
   - any warning that remains.
-
-## Examples
-
-[`examples/`](examples) has eight complete runs on well-known topics: calculus, Newton's laws, supply and demand, photosynthesis, the First World War, sorting algorithms, the French Revolution (in French) and the Pythagorean theorem (in Chinese). Each has its inputs, the model's `config.py` and checks, and the finished study PDF and index. Its README has a feature-by-feature table and a preview of every page.
-
-![A question asked in three places, written once](examples/previews/mathematics-calculus-p16.png)
-
-## Install
-
-### Claude (claude.ai, desktop and mobile apps)
-1. Download **[exam-prep-slides.zip](https://github.com/LaughingParrot/Exam-Prep-Skill/releases/latest/download/exam-prep-slides.zip)**.
-2. Turn on **Code execution and file creation** in Settings → Capabilities.
-3. Upload the zip in **Customize → Skills** and switch it on ([Anthropic's guide](https://support.claude.com/en/articles/12512180-using-skills-in-claude)).
-
-### Claude Code
-```bash
-git clone https://github.com/LaughingParrot/Exam-Prep-Skill.git
-mkdir -p ~/.claude/skills
-cp -r Exam-Prep-Skill/skills/exam-prep-slides ~/.claude/skills/
-pip install -r Exam-Prep-Skill/requirements.txt
-```
-
-**Requirements:**
-- Python 3.11 or later;
-- reportlab, pypdf, pdfplumber, openpyxl, Pillow and matplotlib. The claude.ai sandbox already has them.
-
-**Nothing else is installed:** no OCR program and no fonts.
-- Text uses the fonts built into every PDF reader.
-- Symbols and equations use the fonts inside matplotlib.
-- Other scripts use a font already on the machine.
-
-## Usage
-
-Attach the files and ask:
-
-> Here are my lecture slides, the last four years of exam papers with their answer keys, two tutorial sheets and the chapter 7 exercises from the textbook. Use the exam-prep skill: tell me what to study and put the practice questions into the slides.
-
-Claude will ask you one thing: **whether the top-level bookmarks are the chapters.**
-- If they aren't, give it the chapter list from a handout or course plan.
-- If there's no handout, it proposes chapters from the slides for you to approve.
-
-Include every recent source you have: recency decides the weights.
-
-## Best results
-
-### Prepare your files
-- **Send PDFs.** Export PowerPoint, Word and image files to PDF first. Password-locked or damaged PDFs are refused with a message saying why.
-- **Put the whole course in one slide PDF,** in teaching order. Every slide number, topic range and page label refers to that one file.
-- **Export the slides from the original file** rather than scanning printouts. Slides with a text layer are read exactly. Picture-only slides have to be read by Claude, and are then checked against review sheets.
-- **Keep the deck's bookmarks, with one top-level bookmark per chapter or unit.**
-  - Claude shows you the top-level bookmarks and asks whether they are the chapters. If they mark exactly your chapters or units, you just confirm and the build starts from them.
-  - Bookmarks that are missing, or that mark single slides or sub-topics, mean the chapters have to be worked out first. Claude proposes them from the slide titles, or takes them from a handout, and asks you to approve them.
-- **Name your files clearly,** for example `2023_endsem.pdf`, `2023_endsem_key.pdf`, `tutorial_4.pdf` or `textbook_ch7_exercises.pdf`.
-  - Claude still identifies every document from its content (heading, date, course code, numbering). A clear name is a second signal that agrees with the content.
-  - That makes identification and answer-key pairing quick and certain, with fewer doubts to report.
-  - Names like `scan_0042.pdf` work too, but each document takes more checking, and any doubt is listed for you to confirm.
-- **Scan pages upright and readable.** For handwriting, a clear, well-lit scan at normal size is enough. Claude reads it at a higher resolution when needed.
-
-### Choose your sources
-- **Give every recent paper you have.** The newest year counts ×3, the year before it ×2, and anything older ×1. Missing recent papers skew the weightage most.
-- **Include the answer keys.** A question with an official answer is transcribed. One without is solved by Claude, marked with \*.
-- **Make the date findable.** A document's own printed date decides its weight. If a paper shows no date, say which year it is from. Otherwise it counts only ×1 and comes after the dated ones, and Claude asks about it.
-- **Say what isn't from this course.** Books and other courses' material count ×1. If a sheet comes from a different course or instructor, say so.
-- **Send whole documents, not single pages,** where possible. Question numbering that starts at Q7, or marks that don't reach the stated total, are flagged as a possibly missing page.
-
-### Tell Claude what it can't see
-- **Exam scope:** chapters or topics that are not examinable this term. Their slides can be tagged SKIP.
-- **Papers that offer a choice** ("answer any four"). Their marks add up to more than the stated total, which is expected.
-- **The official chapter list,** if your course has a handout or plan that differs from the bookmarks.
-- **Answer keys you already know are wrong.** The key's text is kept as written, and Claude adds a ▸ note with the correction.
-
-### Review what you get
-- **Read the doubts list in the final reply first.** It names every unsure identification, answer-key pairing, assumed date or weight, suspicious answer and unreadable mark.
-- **Spot-check a few solve sets** against the original papers, especially answers marked \* (solved by AI).
-- **Ask for corrections and rebuild.** You can change a topic, a question's slides, a tag or a wrong answer. The plan is a single `config.py`, and the readings are cached, so a rebuild does not re-read your files. A failed rebuild never damages the previous output.
 
 ## How it works
 
@@ -197,6 +199,19 @@ Every step ends in `STATUS: CLEAN` or in a list of what is left, and Claude repe
    - It publishes only when there are no errors.
 10. **Look at the result.** Claude renders the inserted pages and the annotated slides, and checks them by eye.
 11. **Deliver** the PDF and the index, and give the [final reply](#3-a-final-reply).
+
+## Built with
+
+| Part | Technology |
+|---|---|
+| Judgement: identifying, merging, solving, reading handwriting | The AI model, guided by [`SKILL.md`](skills/exam-prep-slides/SKILL.md) |
+| Reading PDFs | pdfplumber (pdfminer.six), pypdfium2 (PDFium) |
+| Drawing slides and equations | reportlab, matplotlib's mathtext, Pillow |
+| Merging, bookmarks, page labels | pypdf |
+| Workbook | openpyxl |
+| Quality | unittest, ruff, actionlint, GitHub Actions |
+
+Licences are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## The rules it follows
 
@@ -262,57 +277,107 @@ It was tested on decks in maths, physics, chemistry, biology, economics, account
 - slides that are only pictures;
 - a deck of 330 slides.
 
-## Safety and auditability
+## Best results
 
-- **All or nothing.** The outputs are written to a staging folder and moved into place together, and only after verification passes. A failed run leaves the previous outputs exactly as they were. A file open in a viewer stops the build before anything changes.
-- **Inputs are never overwritten.** An output name or folder that would replace an input is refused.
-- **Clear errors.** Missing, empty, password-locked, damaged or non-PDF files are named as such. So are page numbers past the end of a file, unsafe output names, LaTeX outside the supported subset, broken markup, bad table or diagram arguments and malformed readings, mostly with their config.py line. None of them ends in a traceback.
-- **A record of every build.** `build.json` holds the hash of every input and output, the page counts and the verification report, with paths relative to your `config.py`, so sharing it does not reveal your folders. Identical inputs produce byte-identical outputs.
+### Prepare your files
+- **Send PDFs.** Export PowerPoint, Word and image files to PDF first. Password-locked or damaged PDFs are refused with a message saying why.
+- **Put the whole course in one slide PDF,** in teaching order. Every slide number, topic range and page label refers to that one file.
+- **Export the slides from the original file** rather than scanning printouts. Slides with a text layer are read exactly. Picture-only slides have to be read by Claude, and are then checked against review sheets.
+- **Keep the deck's bookmarks, with one top-level bookmark per chapter or unit.**
+  - Claude shows you the top-level bookmarks and asks whether they are the chapters. If they mark exactly your chapters or units, you just confirm and the build starts from them.
+  - Bookmarks that are missing, or that mark single slides or sub-topics, mean the chapters have to be worked out first. Claude proposes them from the slide titles, or takes them from a handout, and asks you to approve them.
+- **Name your files clearly,** for example `2023_endsem.pdf`, `2023_endsem_key.pdf`, `tutorial_4.pdf` or `textbook_ch7_exercises.pdf`.
+  - Claude still identifies every document from its content (heading, date, course code, numbering). A clear name is a second signal that agrees with the content.
+  - That makes identification and answer-key pairing quick and certain, with fewer doubts to report.
+  - Names like `scan_0042.pdf` work too, but each document takes more checking, and any doubt is listed for you to confirm.
+- **Scan pages upright and readable.** For handwriting, a clear, well-lit scan at normal size is enough. Claude reads it at a higher resolution when needed.
+
+### Choose your sources
+- **Give every recent paper you have.** The newest year counts ×3, the year before it ×2, and anything older ×1. Missing recent papers skew the weightage most.
+- **Include the answer keys.** A question with an official answer is transcribed. One without is solved by Claude, marked with \*.
+- **Make the date findable.** A document's own printed date decides its weight. If a paper shows no date, say which year it is from. Otherwise it counts only ×1 and comes after the dated ones, and Claude asks about it.
+- **Say what isn't from this course.** Books and other courses' material count ×1. If a sheet comes from a different course or instructor, say so.
+- **Send whole documents, not single pages,** where possible. Question numbering that starts at Q7, or marks that don't reach the stated total, are flagged as a possibly missing page.
+
+### Tell it what it can't see
+- **Exam scope:** chapters or topics that are not examinable this term. Their slides can be tagged SKIP.
+- **Papers that offer a choice** ("answer any four"). Their marks add up to more than the stated total, which is expected.
+- **The official chapter list,** if your course has a handout or plan that differs from the bookmarks.
+- **Answer keys you already know are wrong.** The key's text is kept as written, and Claude adds a ▸ note with the correction.
+
+### Review what you get
+- **Read the doubts list in the final reply first.** It names every unsure identification, answer-key pairing, assumed date or weight, suspicious answer and unreadable mark.
+- **Spot-check a few solve sets** against the original papers, especially answers marked \* (solved by AI).
+- **Ask for corrections and rebuild.** You can change a topic, a question's slides, a tag or a wrong answer. The plan is a single `config.py`, and the readings are cached, so a rebuild does not re-read your files. A failed rebuild never damages the previous output.
 
 ## Limits
 
+- **It is as good as the model that runs it.** Reading handwriting, mapping questions to slides and solving are the AI's work. The checks catch missing pages, wrong numbers and drawing faults, not every wrong thought. Spot-check answers marked \*.
+- **Past papers don't predict the next one.** The shares say what was asked, not what will be asked.
+- **It takes time and usage.** A whole course with many scanned papers is long work for an assistant, and may meet a plan's limits.
+- **One slide deck as PDF.** Several decks have to be joined first; PowerPoint files have to be exported.
 - **Arabic, Hebrew, Indic and Thai text** on inserted slides is drawn as separate letters, left to right. The build warns `shaping`, and transliteration avoids it. Original slides are unaffected.
 - **A character that no font on the machine has** shows as an empty box. The build warns `glyphs` and names the character.
 - **The equation renderer** is matplotlib's LaTeX subset. It has no `align` or other environments, and no `\boxed`, `\cancel` or `\underbrace`. Write one equation per line instead.
 - **A table with many long cells** is set a little smaller, then its long cells wrap; a very wide table can still end up in small print.
 - **The inserted pages' own labels** ("Solve Set", "Solution", the legend, the footers) are in English. Questions and answers keep the language of their sources.
 
+## Safety and traceability
+
+- **All or nothing.** The outputs are written to a staging folder and moved into place together, and only after verification passes. A failed run leaves the previous outputs exactly as they were. A file open in a viewer stops the build before anything changes.
+- **Inputs are never overwritten.** An output name or folder that would replace an input is refused.
+- **Clear errors.** Missing, empty, password-locked, damaged or non-PDF files are named as such. So are page numbers past the end of a file, unsafe output names, LaTeX outside the supported subset, broken markup, bad table or diagram arguments and malformed readings, mostly with their config.py line. None of them ends in a traceback.
+- **A record of every build.** `build.json` holds the hash of every input and output, the page counts and the verification report, with paths relative to your `config.py`, so sharing it does not reveal your folders. Identical inputs produce byte-identical outputs.
+
 ## Repository layout
 
 ```
-skills/exam-prep-slides/          the skill: this folder is what gets zipped and installed
-├── SKILL.md                      what it makes, terms, rules R1–R13, the 12-step workflow, pitfalls
-├── references/
-│   ├── config.md                 how to write config.py: sources, topics, questions, notes, looks
-│   ├── content.md                elements, LaTeX, looks, and writing questions for any subject
-│   ├── readings.md               reading formats for picture pages, and every verification code
-│   └── architecture.md           modules, data flow, safety guarantees, how to extend
+skills/exam-prep-slides/       the skill: this folder is what gets installed
+├── SKILL.md                   the instructions: terms, rules R0–R13, the 13-step workflow, pitfalls
+├── references/                config.py, content, readings, architecture
+├── requirements.txt           the libraries
 └── scripts/
-    ├── base.py                   errors, reports, atomic writes, staging, hashing, PDF checks
-    ├── reading.py                words of any script, word gaps, figures, blank pages
-    ├── typeset.py                fonts with fallback, LaTeX equations
-    ├── looks.py                  slide looks, measured from the deck or registered by hand
-    ├── elements.py               text, notes, tables, code, columns
-    ├── diagram.py                boxes and arrows, laid out by themselves or by hand
-    ├── dates.py                  dates as documents print them
-    ├── pages.py                  rotated, cropped and offset pages; the text of every page
-    ├── slide.py                  one inserted slide, and the flow of elements over slides
-    ├── notes.py                  places a note without covering anything
-    ├── slidemap.py               the slide map: one careful read of every slide
-    ├── chapters.py               checks the bookmarks, proposes chapters
-    ├── typeddoc.py               typed versions of question and answer documents
-    ├── verify.py                 the checks of every reading, contact and review sheets
-    ├── scan.py                   CLI: reads and verifies slides and documents
-    ├── plan.py                   the config API, validation, weights, marks, chapters, tags
-    ├── index.py                  the question index workbook
-    └── build.py                  CLI: draw, merge, verify, publish
-tests/                            the test suite; it makes its own small course
-package.sh                        builds dist/exam-prep-slides.zip
-examples/                         eight complete runs: inputs, config.py, checks.py, readings, outputs, previews
-├── make_inputs.py                generates the example slides and question documents
-└── build_all.py                  rebuilds every example and its previews; stops at the first step that is not clean
-.github/workflows/release.yml     attaches the zip to every release
+    ├── scan.py                command: read and verify slides and documents
+    ├── build.py               command: check the plan, or build the kit
+    ├── feedback.py            command: prepare a masked GitHub issue
+    ├── plan.py                what a config.py imports
+    └── examprep/              the library, in layers
+        ├── core/              errors, files, pictures, reports, labels, dates, masking
+        ├── reading/           slides, documents, and the checks of what was read
+        ├── drawing/           type, looks, elements, diagrams, page flow, notes
+        ├── planning/          records, config API, the checked plan
+        └── output/            draw, merge, verify, publish, the index
+examples/                      eight complete runs, with their inputs, results and previews
+tests/                         unit, end-to-end, repository and automation tests
+.github/                       issue forms, CI, release, automatic fixes
 ```
+
+[`architecture.md`](skills/exam-prep-slides/references/architecture.md) describes every module.
+
+## Tests
+
+`python -m unittest discover tests` takes about a minute and needs no network. It covers:
+
+- about ninety ways a run can go wrong, end to end; none may end in a traceback;
+- the rules for every language: titles, words, dates, list markers;
+- rotated and offset pages, awkward chapter titles, byte-identical rebuilds;
+- the repository: documentation, layers, links, and that no file holds personal data;
+- the guard of the automatic fixes.
+
+[CI](.github/workflows/ci.yml) runs it on Linux, Windows and macOS and rebuilds all examples.
+
+## Feedback that becomes fixes
+
+1. At the end of a kit, the skill asks once what could be better.
+2. If you want, it writes a report, masks personal data, and gives you a link to a filled-in GitHub issue. **You** read it and submit it; the skill sends nothing.
+3. On GitHub, Claude proposes a fix with a test. If lint and all tests pass, a pull request is opened and the maintainer is mentioned.
+4. A person reviews it and merges it. Nothing is merged automatically.
+
+Step 3 runs only when the owner has [set it up](CONTRIBUTING.md#automatic-fixes).
+
+## Privacy
+
+The scripts make no network request. Your files are read only by the assistant you give them to, under its terms. Kits keep file names but no folders, and student names and IDs on scans are left out. Details: [SECURITY.md](SECURITY.md).
 
 ## FAQ
 
@@ -328,21 +393,13 @@ Its marks then add up to more than its stated total. The build warns about it, a
 **What if the answer key is wrong?**
 The key's answer is kept as written, with a ▸ note pointing out the slip. Claude's recomputation in `checks.py` is what finds it.
 
-**Is this an official Anthropic project?**
-No, it is a community skill.
+**Is this an official product of Anthropic, OpenAI or Google?**
+No, it is a community project.
 
 ## Contributing
 
-Issues and pull requests are welcome, especially new elements and bug reports with a sample deck that isn't copyrighted. Read [`references/architecture.md`](skills/exam-prep-slides/references/architecture.md) first: it covers the module boundaries, the safety guarantees, and how to add an element, a check, a source kind or an index sheet.
-
-Before sending a change to the scripts:
-1. Run `python -m unittest discover tests` (about a minute). It covers bad inputs, several languages, documentation and privacy.
-2. Run `python examples/build_all.py`. Every example must still end `STATUS: CLEAN`; then look at the changed previews.
-
-To make the zip yourself, run `./package.sh`; it writes `dist/exam-prep-slides.zip`. Publishing a release attaches it automatically.
+Everybody can open an issue or a pull request: see [CONTRIBUTING.md](CONTRIBUTING.md), the [code of conduct](CODE_OF_CONDUCT.md) and the [changelog](CHANGELOG.md).
 
 ## License
 
-Copyright (c) 2026 Rushil Dharwal. Licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) ([full text](LICENSE)). Use, change and build on it, with attribution. Your slides and papers stay yours: nothing is uploaded anywhere except to Claude.
-
-<sub>Keywords: Claude skill, Claude Agent Skills, Claude Code skill, exam preparation, previous year questions, PYQ, past papers, answer key, lecture slides, study guide, topic weightage, practice questions, tutorial sheets, textbook exercises, university exams.</sub>
+Copyright (c) 2026 LaughingParrot. Licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) ([full text](LICENSE)): use, change and share it, also commercially, with attribution. Your slides, papers and study kits stay yours.

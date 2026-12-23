@@ -57,7 +57,7 @@ Every page of every study PDF is on a contact sheet in [`previews/`](previews), 
 | Answers inside the question document | ✓ | ✓ | ✓ | | | | | ✓ |
 | File name says nothing; identified from the content | ✓ | ✓ | | | | | | |
 | Handwritten page typed by the model (`work/typed/*_reads.json`) | ✓ | ✓ | | | | | | |
-| Book excerpt (weight ×1) or undated sheet (weight ×3) | ✓ | | ✓ | | | | | |
+| Book excerpt or undated sheet (weight ×1) | ✓ | | ✓ | | | | | |
 | A finding accepted with a reason (`accept`) | ✓ | | | | ✓ | | | |
 | Choice paper: stated total below the sum of marks | | | ✓ | | ✓ | | | |
 | **Answers** | | | | | | | | |

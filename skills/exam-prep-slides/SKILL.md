@@ -43,15 +43,20 @@ Scripts are in `scripts/`. The libraries are reportlab, pypdf, pdfplumber, openp
 - `references/readings.md`: the formats of the readings files, and the verification codes.
 - `references/architecture.md`: the scripts, for maintaining and extending the skill.
 
-Only `scan.py` and `build.py` are run; the other scripts are modules they use, and config.py imports `plan`. Do not edit the scripts during a run. For the exact arguments of an element or a config function, read its docstring (`plan.py`, `elements.py`, `diagram.py`).
+Three scripts are run: `scan.py`, `build.py` and `feedback.py`. config.py imports `plan`. The package `scripts/examprep/` holds the modules they use. Do not edit the scripts during a run. For the exact arguments of an element or a config function, read its docstring (`planning/config_api.py`, `drawing/elements.py`, `drawing/tables.py`, `drawing/diagram.py`).
+
+When a library is missing, install it with `pip install -r requirements.txt` (a file beside this one), or say that the platform cannot run the skill.
 
 ## Rules
+**Privacy**
+- **R0. Nothing personal goes into a product.** Leave out student names, IDs, signatures and scores that stand on scanned papers. Send no file or text of the person's to any service, unless they ask for it.
+
 **Originals**
 - **R1. Never alter an original slide's content.** Nothing on it is removed, moved or rewritten.
   - The only things drawn on top are the corner tag and the notes of R10.
   - Every original bookmark still opens its slide.
   - `build.py` verifies this, and refuses to publish a copy that breaks it.
-- **R2. Tags are fixed.** KEY, SKIM, SKIP, SOLVE and IDEA, with their colours and meanings, are defined once in `scripts/plan.py`. Never add, rename or recolour a tag. Change a slide's tag only with `retag()`, and only when the computed tag is wrong.
+- **R2. Tags are fixed.** KEY, SKIM, SKIP, SOLVE and IDEA, with their colours and meanings, are defined once in `scripts/examprep/planning/records.py`. Never add, rename or recolour a tag. Change a slide's tag only with `retag()`, and only when the computed tag is wrong.
 
 **Sources**
 - **R3. Identify every document from its content. The file name is only a hint.** File names are often right, but they can be meaningless (`scan_0042.pdf`) or wrong. Decide what each document is from its heading, course code, date, numbering and printed marks. `scan.py docs` prints these as IDENTIFY hints.
@@ -100,7 +105,7 @@ Only `scan.py` and `build.py` are run; the other scripts are modules they use, a
 - **R12. Recompute every computed answer.** For each number, table of steps or derived value, write a Python check in `checks.py` beside config.py, computed from the question's own data, and compare it with the answer. Build the tables on the slides from the same code, so what is shown is what was checked. A disagreement with the key becomes a note; the key's text stays (R9).
 - **R13. Questions without stated marks get a size, never invented marks.**
   - Judge `size='small'|'mid'|'big'` from the size and depth of the solution, against the marked questions of the other sources.
-  - `plan.py` turns each size into marks from the stated marks.
+  - The plan turns each size into marks from the stated marks.
   - Stated marks are never changed.
 
 ## Workflow
@@ -145,13 +150,17 @@ Keep a task list; this is long work. Every command ends with `STATUS: CLEAN` or 
     - Render the inserted pages at about 45 dpi into contact sheets and view all of them. Look for overlaps, clipped text, empty boxes (□), wrong looks, and equations that are cut off or left as plain text.
     - Render every annotated slide, and check that no note covers content and that each arrow points at the right spot.
 11. **Deliver.**
-    - Send the PDF with SendUserFile.
+    - Send the PDF the way this platform hands over files (SendUserFile in Claude).
     - Put the index into a **Sheets** artifact when that type is listed: create it from the type, upload the .xlsx as an asset, then `importFile` it, following the type's guide.
     - Otherwise send the .xlsx.
     - When updating a Sheet you made earlier: add a temporary sheet, delete the old tabs, import, then delete the temporary sheet.
 12. **Final reply.** Do not recap the process. Give:
     - the chapter weightage table and the top topics;
     - every doubt: unsure identifications and pairings, assumed dates or weights, answers that look wrong, unreadable marks, and remaining warnings.
+13. **Ask for feedback, once.** End the final reply with one short question: what fell short or could be better in the kit, and whether to prepare a GitHub issue from it. Do not ask again, and do not hold back the kit for it.
+    - When the person names something, first offer to fix it in this kit.
+    - Then, if they want an issue, run `python3 scripts/feedback.py bug|improvement --title ... --what ... --expected ... --steps ... --where ... --private ... --build OUT/build.json`. Describe the general problem, not the course: no names, no text of their papers, an invented example instead. Give `--private` every name, course title and institute you know from this work.
+    - Show them the whole report and its link. The person opens the link, reads the form and submits it. Never submit it yourself, and never put their files in it.
 
 ## Pitfalls
 - Leave out `at=` in a `Diagram` of an automaton or graph: it is laid out by itself. With `at=` on every node, the nodes must lie inside the area and clear of one another; `--check` names the node that overlaps or sticks out: move it, put its text on two lines with `\n`, or raise `h`.

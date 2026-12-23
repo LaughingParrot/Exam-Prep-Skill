@@ -1,9 +1,12 @@
-"""A small course, generated on the fly, and the helpers the tests run it with. Nothing here needs a font, a file or a network.
+"""A small course, generated on the fly, and the helpers the tests run it with. Nothing here needs a font, a file or a
+network.
 
 make_course(folder)  writes deck.pdf (8 slides, 2 chapters), quiz.pdf, quiz_key.pdf and config.py
-document(lines)      the bytes of a one-page PDF, with the oddities real documents have (no space characters, an OCR layer)
+document(lines)      the bytes of a one-page PDF, with the oddities real documents have (no space characters, an OCR
+                     layer)
 run(folder, script)  runs build.py or scan.py in a folder, as the skill does, and returns a Result
 """
+
 import io
 import os
 import re
@@ -31,7 +34,8 @@ SLIDES = 'deck.pdf'
 source('q23', 'quiz.pdf', 'exam', title='Quiz 1', date='2023', key='quiz_key.pdf')
 topic('eq', 'Equilibrium constant', slides=(1, 4))
 topic('kin', 'First-order kinetics', slides=(5, 8))
-question('eq', [At('q23', 'Q1', 1, marks=4)], [T('Write K<sub>c</sub> for N<sub>2</sub> + 3H<sub>2</sub> ⇌ 2NH<sub>3</sub>.')],
+question('eq', [At('q23', 'Q1', 1, marks=4)],
+         [T('Write K<sub>c</sub> for N<sub>2</sub> + 3H<sub>2</sub> ⇌ 2NH<sub>3</sub>.')],
          [T(r'$K_c = \frac{[\mathrm{NH_3}]^{2}}{[\mathrm{N_2}][\mathrm{H_2}]^{3}}$')], answer=Key('q23', [1]))
 question('kin', [At('q23', 'Q2', 1, marks=4)], [T('Give the rate law of a first-order reaction.')],
          [T(r'$-\frac{d[A]}{dt} = k[A]$')], answer=Key('q23', [1]))
@@ -56,9 +60,9 @@ def make_deck(path):
 
 
 def document(lines, gap=None, font='Helvetica', scan=False):
-    """The bytes of a one-page PDF. gap=None writes each line as one string; a number (in em) draws it glyph by glyph with that gap
-    between words and no space characters, as LaTeX output often is. scan=True puts a full-page picture under the text, as a scan
-    with an OCR layer has."""
+    """The bytes of a one-page PDF. gap=None writes each line as one string; a number (in em) draws it glyph by glyph
+    with that gap between words and no space characters, as LaTeX output often is. scan=True puts a full-page picture
+    under the text, as a scan with an OCR layer has."""
     if font != 'Helvetica' and font not in pdfmetrics.getRegisteredFontNames():
         pdfmetrics.registerFont(UnicodeCIDFont(font))
     buf, size = io.BytesIO(), 10
@@ -84,7 +88,17 @@ def make_course(folder):
     """Write the course into folder (created if needed)."""
     os.makedirs(folder, exist_ok=True)
     make_deck(os.path.join(folder, 'deck.pdf'))
-    put(folder, 'quiz.pdf', document(['Quiz 1 (2023)', 'Q1 Write Kc for N2 + 3H2 = 2NH3. (4 marks)', 'Q2 Give the rate law of a first-order reaction. (4 marks)']))
+    put(
+        folder,
+        'quiz.pdf',
+        document(
+            [
+                'Quiz 1 (2023)',
+                'Q1 Write Kc for N2 + 3H2 = 2NH3. (4 marks)',
+                'Q2 Give the rate law of a first-order reaction. (4 marks)',
+            ]
+        ),
+    )
     put(folder, 'quiz_key.pdf', document(['Quiz 1 key', '1. Kc = [NH3]^2 / ([N2][H2]^3)', '2. -d[A]/dt = k[A]']))
     put(folder, 'config.py', CONFIG)
 
@@ -108,8 +122,8 @@ def rewrite_deck(folder, change):
 
 class Result:
     """What a script did: its exit code, its output, and the outcome in one word.
-      'clean'            STATUS: CLEAN                'error'      a UserError
-      'warn:<codes>'     NOT FINISHED, with these codes            'traceback'  a bug"""
+    'clean'            STATUS: CLEAN                'error'      a UserError
+    'warn:<codes>'     NOT FINISHED, with these codes            'traceback'  a bug"""
 
     def __init__(self, code, output):
         self.code, self.output = code, output
@@ -134,5 +148,7 @@ class Result:
 def run(folder, script, *args, **environment):
     """Run a script of the skill in folder; extra keyword arguments are environment variables."""
     env = dict(os.environ, SKILL_SCRIPTS=SCRIPTS, PYTHONDONTWRITEBYTECODE='1', **environment)
-    p = subprocess.run([sys.executable, os.path.join(SCRIPTS, script), *args], cwd=folder, capture_output=True, env=env, timeout=300)
+    p = subprocess.run(
+        [sys.executable, os.path.join(SCRIPTS, script), *args], cwd=folder, capture_output=True, env=env, timeout=300
+    )
     return Result(p.returncode, (p.stdout + p.stderr).decode('utf-8', 'replace'))

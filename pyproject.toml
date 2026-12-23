@@ -1,0 +1,25 @@
+# Settings of the development tools. The skill itself is not a Python package: it is installed as a folder (README.md).
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = ["*.md", "examples/*/config.py", "examples/*/checks.py"] # the model writes configs in their own style
+
+[tool.ruff.format]
+quote-style = "preserve"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "C901"]
+ignore = [
+    "B905",  # zip() without strict=: the lists are the same length by construction
+    "UP031", # '%02X' formatting of colours reads better than its alternatives
+]
+
+[tool.ruff.lint.per-file-ignores]
+"skills/exam-prep-slides/scripts/plan.py" = ["F403"] # the facade config.py imports
+
+[tool.ruff.lint.isort]
+known-first-party = ["examprep", "plan", "fixture"]
+combine-as-imports = true
+
+[tool.ruff.lint.mccabe]
+max-complexity = 15
