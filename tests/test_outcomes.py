@@ -84,7 +84,7 @@ case(
 )
 case('literal < > &', 'clean', swap=(RATE, "[T('If a < b and c > d & e, give the rate law of"))
 case('single dollar sign', 'clean', swap=(RATE, "[T('It costs $5. Give the rate law of"))
-case('emoji', 'clean', swap=(RATE, "[T('\U0001f9ea Give the rate law of"))
+case('emoji', 'clean or warn:glyphs', swap=(RATE, "[T('\U0001f9ea Give the rate law of"))
 case(
     'very long title',
     'clean',

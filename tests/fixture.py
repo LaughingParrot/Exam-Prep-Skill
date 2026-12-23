@@ -139,7 +139,10 @@ class Result:
         return 'clean' if 'STATUS: CLEAN' in self.output else 'other'
 
     def matches(self, expected):
-        """True if this is the expected outcome; 'warn:a' also matches when there are other warnings beside a."""
+        """True if this is the expected outcome; 'warn:a' also matches when there are other warnings beside a.
+        'x or y' is for what depends on the machine, such as its fonts."""
+        if ' or ' in expected:
+            return any(self.matches(one) for one in expected.split(' or '))
         if expected.startswith('warn:'):
             return self.outcome.startswith('warn:') and set(expected[5:].split(',')) <= set(self.outcome[5:].split(','))
         return self.outcome == expected
